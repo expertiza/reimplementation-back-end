@@ -158,13 +158,7 @@ RSpec.describe 'teams_participants', type: :request do
 
       # -- SUCCESS: Owner updates the duty of their own TeamsParticipant --
       response(200, 'duty updated successfully') do
-        let!(:participant_for_update) do
-          AssignmentParticipant.create!(
-            parent_id: assignment.id,
-            user:      student_user,
-            handle:    student_user.username
-          )
-        end
+        let!(:participant_for_update) { participant_for_assignment }
         let(:teams_participant) do
           TeamsParticipant.create!(
             team_id:        team_with_assignment.id,
@@ -195,13 +189,7 @@ RSpec.describe 'teams_participants', type: :request do
             institution_id:  institution.id
           )
         end
-        let!(:authorized_participant) do
-          AssignmentParticipant.create!(
-            parent_id: assignment.id,
-            user:      student_user,
-            handle:    student_user.username
-          )
-        end
+        let!(:authorized_participant) { participant_for_assignment }
         let!(:teams_participant) do
           TeamsParticipant.create!(
             team_id:        team_with_assignment.id,
@@ -356,7 +344,7 @@ RSpec.describe 'teams_participants', type: :request do
           name:           'team 1',
         )
       end
-      let(:assignment_participant1) { AssignmentParticipant.create!(parent_id: assignment.id, user: student_user, handle: student_user.username) }
+      let(:assignment_participant1) { participant_for_assignment }
       let(:assignment_participant2) { AssignmentParticipant.create!(parent_id: assignment.id, user: new_user,       handle: new_user.username) }
       let!(:assignment_tp1)         { TeamsParticipant.create!(team_id: assignment_team.id, participant_id: assignment_participant1.id, user_id: assignment_participant1.user_id) }
       let!(:assignment_tp2)         { TeamsParticipant.create!(team_id: assignment_team.id, participant_id: assignment_participant2.id, user_id: assignment_participant2.user_id) }
@@ -368,7 +356,7 @@ RSpec.describe 'teams_participants', type: :request do
           name:           'team 2',
         )
       end
-      let(:course_participant1) { CourseParticipant.create!(parent_id: course.id, user: student_user, handle: student_user.username) }
+      let(:course_participant1) { participant_for_course }
       let(:course_participant2) { CourseParticipant.create!(parent_id: course.id, user: new_user,       handle: new_user.username) }
       let!(:course_tp1)         { TeamsParticipant.create!(team_id: course_team.id, participant_id: course_participant1.id, user_id: course_participant1.user_id) }
       let!(:course_tp2)         { TeamsParticipant.create!(team_id: course_team.id, participant_id: course_participant2.id, user_id: course_participant2.user_id) }
