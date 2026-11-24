@@ -42,7 +42,8 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'returns the shape the modals read' do
           get import_path, headers: headers_for(owner)
           expect(response).to have_http_status(:ok)
-          expect(json).to include('mandatory_fields' => ['username'], 'external_fields' => [])
+          expect(json).to include('mandatory_fields' => ['username'], 'external_fields' => %w[name email],
+                                  'supports_user_creation' => true)
           expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction UpdateExistingRecordAction])
 
           get export_path, headers: headers_for(owner)
@@ -59,6 +60,29 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         def post_import(user, text, extra = {})
           post import_path, params: { csv_file: csv_upload(text) }.merge(scope_params).merge(extra),
                             headers: headers_for(user)
+        end
+
+        it 'creates new accounts only when create_missing_users is set, and reports them' do
+          csv = "username,name,email\nbrandnew,Brand New,brandnew@example.com\n"
+
+          post_import(owner, csv)
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(User.find_by(username: 'brandnew')).to be_nil
+
+          post_import(owner, csv, create_missing_users: 'true')
+          expect(response).to have_http_status(:ok)
+          expect(json).to include('created' => 1, 'users_created' => 1)
+          expect(json['message']).to match(/1 new user accounts/)
+          expect(enrolled.joins(:user).where(users: { username: 'brandnew' })).to exist
+        end
+
+        it 'only lets instructors create accounts' do
+          TaMapping.create!(user_id: ta.id, course_id: course.id)
+          scope.update!(course_id: course.id) if scope.is_a?(Assignment) # TA manages it via the course
+          post_import(ta, "username,name,email\nbrandnew,Brand New,brandnew@example.com\n", create_missing_users: 'true')
+
+          expect(response).to have_http_status(:forbidden)
+          expect(User.find_by(username: 'brandnew')).to be_nil
         end
 
         it 'imports for the owning instructor and returns a message' do

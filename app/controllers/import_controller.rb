@@ -18,6 +18,18 @@ class ImportController < ApplicationController
     file = params[:csv_file]
     return render_error('csv_file is required') unless file.respond_to?(:read)
 
+    if bool_param(:create_missing_users, default: false)
+      unless adapter.supports_user_creation?
+        return render_error("#{params[:class]} imports cannot create users")
+      end
+      unless current_user_has_instructor_privileges?
+        return render json: { error: 'Only instructors can create user accounts', message: 'Only instructors can create user accounts' },
+                      status: :forbidden
+      end
+
+      adapter.create_missing_users = true
+    end
+
     result = DataTransfer::Importer.new(
       adapter: adapter, io: file,
       dry_run: bool_param(:dry_run, default: false),
@@ -40,6 +52,7 @@ class ImportController < ApplicationController
 
   def message_for(result)
     counts = "#{result.created} created, #{result.updated} updated, #{result.skipped} skipped"
+    counts += ", #{result.users_created} new user accounts" if result.users_created.positive?
     return "Dry run: #{counts}." if result.dry_run && result.errors.empty?
 
     if result.errors.any?

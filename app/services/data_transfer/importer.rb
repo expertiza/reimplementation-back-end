@@ -16,7 +16,8 @@ module DataTransfer
     MAX_BYTES = 2 * 1024 * 1024
     MAX_ROWS = 5_000
 
-    Result = Struct.new(:committed, :dry_run, :created, :updated, :skipped, :errors, :ignored_columns, keyword_init: true) do
+    Result = Struct.new(:committed, :dry_run, :created, :updated, :skipped, :users_created, :errors, :ignored_columns,
+                        keyword_init: true) do
       def to_h
         super.merge(error_count: errors.size)
       end
@@ -60,8 +61,10 @@ module DataTransfer
       end
 
       aborted = @on_error == :abort && errors.any?
+      users_created = @adapter.respond_to?(:users_created) ? @adapter.users_created : 0
       Result.new(committed: !@dry_run && !aborted, dry_run: @dry_run, created: aborted && !@dry_run ? 0 : created,
-                 updated: aborted && !@dry_run ? 0 : updated, skipped: skipped, errors: errors, ignored_columns: ignored)
+                 updated: aborted && !@dry_run ? 0 : updated, skipped: skipped,
+                 users_created: aborted && !@dry_run ? 0 : users_created, errors: errors, ignored_columns: ignored)
     end
 
     private
@@ -77,7 +80,7 @@ module DataTransfer
     end
 
     def failure(ignored, errors)
-      Result.new(committed: false, dry_run: @dry_run, created: 0, updated: 0, skipped: 0, errors: errors, ignored_columns: ignored)
+      Result.new(committed: false, dry_run: @dry_run, created: 0, updated: 0, skipped: 0, users_created: 0, errors: errors, ignored_columns: ignored)
     end
 
     # Returns [{column_index => field_key}, [[line_number, attrs], ...], ignored_headers]

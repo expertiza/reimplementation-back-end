@@ -13,8 +13,19 @@ module DataTransfer
       }.freeze
       PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 
+      # Opt-in: create a student account for usernames that do not exist yet
+      # (requires the row to provide name and email).
+      attr_writer :create_missing_users
+      attr_reader :users_created
+
       def initialize(parent)
         @parent = parent
+        @create_missing_users = false
+        @users_created = 0
+      end
+
+      def supports_user_creation?
+        true
       end
 
       def participant_class
@@ -24,8 +35,9 @@ module DataTransfer
       def fields
         @fields ||= [
           Field.build(:username, label: 'Username', aliases: %w[user_name login], required: true),
-          Field.build(:name, label: 'Full name', importable: false, external: true),
-          Field.build(:email, label: 'Email', importable: false, external: true),
+          # Name and email are only used when creating a new account; for existing users they are ignored.
+          Field.build(:name, label: 'Full name', aliases: %w[full_name], external: true),
+          Field.build(:email, label: 'Email', external: true),
           Field.build(:handle, label: 'Handle'),
           *PERMISSIONS.map { |p| Field.build(p, label: p.humanize) }
         ]
@@ -36,6 +48,7 @@ module DataTransfer
       end
 
       def prepare_import(rows)
+        @users_created = 0
         usernames = rows.filter_map { |r| r['username'].presence }.uniq
         @users = User.where(username: usernames).index_by { |u| u.username.downcase }
         @existing = participant_class.where(parent_id: @parent.id).index_by(&:user_id)
@@ -45,18 +58,30 @@ module DataTransfer
         username = attrs['username'].to_s
         raise RowError.new('is required', field: 'username') if username.empty?
 
-        user = @users[username.downcase]
-        raise RowError.new("unknown username '#{username}'", field: 'username') unless user
-
         extras = parse_extras(attrs)
-        existing = @existing[user.id]
-        return update_existing(existing, extras, dup_action) if existing
+        user = @users[username.downcase]
+        new_user = false
+        unless user
+          raise RowError.new("unknown username '#{username}'", field: 'username') unless @create_missing_users
 
-        participant, created = participant_class.enroll(parent_id: @parent.id, user: user)
-        @existing[user.id] = participant
-        return :skipped unless created
+          user = build_user(username, attrs)
+          new_user = true
+        end
 
-        participant.update!(extras) unless extras.empty?
+        begin
+          existing = @existing[user.id]
+          return update_existing(existing, extras, dup_action) if existing
+
+          participant, created = participant_class.enroll(parent_id: @parent.id, user: user)
+          @existing[user.id] = participant
+          return :skipped unless created
+
+          participant.update!(extras) unless extras.empty?
+        rescue StandardError
+          @users.delete(username.downcase) if new_user # the row is rolled back, so forget the account
+          raise
+        end
+        @users_created += 1 if new_user
         :created
       end
 
@@ -74,6 +99,24 @@ module DataTransfer
       end
 
       private
+
+      # New accounts are students under the assignment's/course's instructor and
+      # institution, with a random password (they must use password reset) and no email sent.
+      def build_user(username, attrs)
+        name = attrs['name'].to_s
+        email = attrs['email'].to_s
+        raise RowError.new("is required to create user '#{username}'", field: 'name') if name.empty?
+        raise RowError.new("is required to create user '#{username}'", field: 'email') if email.empty?
+        if User.exists?(email: email)
+          raise RowError.new("email '#{email}' already belongs to another account", field: 'email')
+        end
+
+        owner = @parent.instructor
+        user = User.create!(username: username, name: name, email: email, password: SecureRandom.base64(24),
+                            role: Role.find_by!(name: 'Student'), institution_id: owner&.institution_id,
+                            parent_id: owner&.id)
+        @users[username.downcase] = user
+      end
 
       def update_existing(participant, extras, dup_action)
         return :skipped unless dup_action == UPDATE && extras.any?

@@ -144,13 +144,81 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
   end
 
+  describe 'creating missing users' do
+    let!(:student_role) { Role.find_or_create_by!(name: 'Student') }
+    let(:csv) { "username,name,email\nnewbie,New Person,newbie@example.com\nalice,Ignored Name,ignored@example.com\n" }
+
+    before { adapter.create_missing_users = true }
+
+    it 'creates a student account and enrolls it, leaving existing users untouched' do
+      result = import(csv)
+
+      expect(result).to have_attributes(committed: true, created: 2, users_created: 1, errors: [])
+      user = User.find_by!(username: 'newbie')
+      expect(user).to have_attributes(name: 'New Person', email: 'newbie@example.com', role: student_role,
+                                      parent_id: assignment.instructor_id)
+      expect(user.authenticate('')).to be false
+      expect(AssignmentParticipant.where(parent_id: assignment.id, user_id: user.id)).to exist
+      expect(alice.reload.name).not_to eq('Ignored Name')
+    end
+
+    it 'is idempotent: a second import creates no users or enrollments' do
+      import(csv)
+
+      expect { @again = import(csv) }.not_to change(User, :count)
+      expect(@again).to have_attributes(created: 0, skipped: 2, users_created: 0)
+    end
+
+    it 'requires name and email for a new username' do
+      result = import("username,name\nnewbie,New Person\n", on_error: :skip)
+
+      expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
+      expect(User.find_by(username: 'newbie')).to be_nil
+    end
+
+    it 'rejects an email that already belongs to another account' do
+      result = import("username,name,email\nnewbie,New Person,#{alice.email}\n")
+
+      expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
+    end
+
+    it 'reports invalid emails and rolls the whole batch back' do
+      result = import("username,name,email\nnewbie,New Person,newbie@example.com\nother,Other,not-an-email\n")
+
+      expect(result).to have_attributes(committed: false, users_created: 0)
+      expect(User.where(username: %w[newbie other])).to be_empty
+    end
+
+    it 'does not create an account when the row fails after validation (bad permission value)' do
+      result = import("username,name,email,can_submit\nnewbie,New Person,newbie@example.com,maybe\n", on_error: :skip)
+
+      expect(result.errors).to contain_exactly(a_hash_including(field: 'can_submit'))
+      expect(User.find_by(username: 'newbie')).to be_nil
+    end
+
+    it 'creates nothing on a dry run' do
+      result = import(csv, dry_run: true)
+
+      expect(result).to have_attributes(dry_run: true, users_created: 1, committed: false)
+      expect(User.find_by(username: 'newbie')).to be_nil
+    end
+
+    it 'does nothing special unless enabled' do
+      adapter.create_missing_users = false
+      result = import(csv, on_error: :skip)
+
+      expect(result.errors).to contain_exactly(a_hash_including(row: 2, message: "unknown username 'newbie'"))
+    end
+  end
+
   describe 'metadata' do
     it 'groups fields for the frontend modals' do
       expect(adapter.import_metadata).to eq(
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
-        external_fields: [],
-        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction]
+        external_fields: %w[name email],
+        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction],
+        supports_user_creation: true
       )
       expect(adapter.export_metadata).to include(mandatory_fields: ['username'], external_fields: %w[name email])
     end
@@ -192,7 +260,7 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       other = DataTransfer::Adapters::AssignmentRoster.new(create(:assignment))
 
       result = DataTransfer::Importer.new(adapter: other, io: StringIO.new(csv)).call
-      expect(result).to have_attributes(created: 2, ignored_columns: %w[name email])
+      expect(result).to have_attributes(created: 2, ignored_columns: [])
     end
   end
 end

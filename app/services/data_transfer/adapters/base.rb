@@ -40,9 +40,16 @@ module DataTransfer
         raise NotImplementedError
       end
 
+      # Whether this adapter can create missing related records (e.g. user accounts)
+      # when asked to. The modal shows an opt-in checkbox when true.
+      def supports_user_creation?
+        false
+      end
+
       # Shapes consumed by the frontend import/export modals.
       def import_metadata
-        field_groups(importable_fields).merge(available_actions_on_dup: available_duplicate_actions)
+        field_groups(importable_fields).merge(available_actions_on_dup: available_duplicate_actions,
+                                              supports_user_creation: supports_user_creation?)
       end
 
       def export_metadata
