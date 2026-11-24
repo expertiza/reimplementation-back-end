@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+# Generic CSV import endpoint consumed by the frontend ImportModal.
+class ImportController < ApplicationController
+  include DataTransferScoping
+
+  # GET /import/:class -> field metadata for the modal
+  def index
+    adapter = resolve_adapter(scoped: false) or return
+    render json: adapter.import_metadata, status: :ok
+  end
+
+  # POST /import/:class (multipart)
+  #   csv_file, use_headers (default true), ordered_fields (JSON, when no headers),
+  #   dup_action, dry_run, on_error (abort|skip), plus assignment_id / course_id
+  def import
+    adapter = resolve_adapter(scoped: true) or return
+    file = params[:csv_file]
+    return render_error('csv_file is required') unless file.respond_to?(:read)
+
+    result = DataTransfer::Importer.new(
+      adapter: adapter, io: file,
+      dry_run: bool_param(:dry_run, default: false),
+      on_error: params[:on_error].presence || :abort,
+      use_headers: bool_param(:use_headers, default: true),
+      ordered_fields: parse_ordered_fields,
+      dup_action: params[:dup_action]
+    ).call
+    failed = result.errors.any? && !result.dry_run
+    render json: result.to_h.merge(message: message_for(result)), status: failed ? :unprocessable_entity : :ok
+  rescue DataTransfer::FileError, ArgumentError => e
+    render_error(e.message)
+  end
+
+  private
+
+  def render_error(message)
+    render json: { error: message, message: message }, status: :unprocessable_entity
+  end
+
+  def message_for(result)
+    counts = "#{result.created} created, #{result.updated} updated, #{result.skipped} skipped"
+    return "Dry run: #{counts}." if result.dry_run && result.errors.empty?
+
+    if result.errors.any?
+      details = result.errors.first(5).map { |e| [e[:row] && "row #{e[:row]}", e[:message]].compact.join(': ') }
+      more = result.errors.size > 5 ? " (and #{result.errors.size - 5} more)" : ''
+      prefix = result.dry_run ? 'Dry run found problems' : 'Import failed, nothing was saved'
+      return "#{prefix}. #{details.join('; ')}#{more}"
+    end
+
+    "Import complete: #{counts}."
+  end
+end

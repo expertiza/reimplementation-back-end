@@ -9,6 +9,13 @@ Rails.application.routes.draw do
   # Defines the root path route ("/")
   # root "articles#index"
   post '/login', to: 'authentication#login'
+
+  # Generic CSV import/export used by the frontend Import/Export modals.
+  # :class is a DataTransfer::Registry name; roster classes take assignment_id/course_id.
+  get 'import/:class', to: 'import#index'
+  post 'import/:class', to: 'import#import'
+  get 'export/:class', to: 'export#index'
+  post 'export/:class', to: 'export#export'
       resources :institutions
       resources :roles do
         collection do
@@ -26,9 +33,6 @@ Rails.application.routes.draw do
       resources :assignments do
         member do
           get :review_grades_out_of_bounds
-          get 'participants/export', action: :export_participants
-          get 'participants/import_metadata', action: :participants_import_metadata
-          post 'participants/import', action: :import_participants
         end
         collection do
           post '/:assignment_id/add_participant/:user_id',action: :add_participant

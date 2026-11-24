@@ -103,8 +103,56 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       expect { import("username\nalice\nbob\n") }.to raise_error(DataTransfer::FileError, /Too many rows/)
     end
 
+    it 'maps columns by ordered_fields when the file has no header row' do
+      result = import("alice,ali,false\nbob,,true\n", use_headers: false, ordered_fields: ['username', 'handle', 'can_submit'])
+
+      expect(result).to have_attributes(created: 2, errors: [])
+      expect(AssignmentParticipant.find_by(user_id: alice.id)).to have_attributes(handle: 'ali', can_submit: false)
+    end
+
+    it 'reports row numbers from line 1 when there is no header row' do
+      result = import("alice\nghost\n", use_headers: false, ordered_fields: ['username'], on_error: :skip)
+      expect(result.errors).to contain_exactly(a_hash_including(row: 2))
+    end
+
+    it 'ignores blank ordered_fields entries and rejects unknown or repeated ones' do
+      expect(import("alice,junk\n", use_headers: false, ordered_fields: ['username', ''])).to have_attributes(created: 1)
+      expect { import("alice\n", use_headers: false, ordered_fields: ['nope']) }.to raise_error(DataTransfer::FileError, /Unknown field/)
+      expect { import("alice,bob\n", use_headers: false, ordered_fields: %w[username username]) }
+        .to raise_error(DataTransfer::FileError, /more than one/)
+      expect { import("alice\n", use_headers: false) }.to raise_error(ArgumentError, /ordered_fields/)
+    end
+
+    it 'updates existing participants only with UpdateExistingRecordAction' do
+      import("username,can_submit\nalice,true\n")
+
+      skipped = import("username,can_submit\nalice,false\n")
+      expect(skipped).to have_attributes(updated: 0, skipped: 1)
+      expect(AssignmentParticipant.find_by(user_id: alice.id).can_submit).to be true
+
+      updated = import("username,can_submit\nalice,false\n", dup_action: 'UpdateExistingRecordAction')
+      expect(updated).to have_attributes(updated: 1, skipped: 0, created: 0)
+      expect(AssignmentParticipant.find_by(user_id: alice.id).can_submit).to be false
+    end
+
+    it 'rejects an unknown dup_action' do
+      expect { import("username\nalice\n", dup_action: 'DeleteEverything') }.to raise_error(ArgumentError, /duplicate action/)
+    end
+
     it 'rejects an invalid on_error value' do
       expect { import("username\nalice\n", on_error: :explode) }.to raise_error(ArgumentError)
+    end
+  end
+
+  describe 'metadata' do
+    it 'groups fields for the frontend modals' do
+      expect(adapter.import_metadata).to eq(
+        mandatory_fields: ['username'],
+        optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
+        external_fields: [],
+        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction]
+      )
+      expect(adapter.export_metadata).to include(mandatory_fields: ['username'], external_fields: %w[name email])
     end
   end
 
