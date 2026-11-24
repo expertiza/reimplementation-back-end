@@ -1,0 +1,107 @@
+# frozen_string_literal: true
+
+require 'csv'
+
+module DataTransfer
+  # Parses a CSV upload, maps headers to adapter fields and runs the adapter for
+  # each row, collecting per-row results.
+  #
+  #   on_error: :abort (default) - any invalid row rolls back the whole batch
+  #             :skip            - invalid rows are reported, valid rows are kept
+  #   dry_run:  true             - validate everything, then roll back
+  class Importer
+    MAX_BYTES = 2 * 1024 * 1024
+    MAX_ROWS = 5_000
+
+    Result = Struct.new(:committed, :dry_run, :created, :skipped, :errors, :ignored_columns, keyword_init: true) do
+      def to_h
+        super.merge(error_count: errors.size)
+      end
+    end
+
+    def initialize(adapter:, io:, dry_run: false, on_error: :abort)
+      @adapter = adapter
+      @io = io
+      @dry_run = dry_run
+      @on_error = on_error.to_sym
+      raise ArgumentError, 'on_error must be abort or skip' unless %i[abort skip].include?(@on_error)
+    end
+
+    def call
+      headers, rows, ignored = parse
+      missing = @adapter.importable_fields.select(&:required).reject { |f| headers.value?(f.key) }
+      unless missing.empty?
+        return failure(ignored, missing.map { |f| { row: nil, field: f.key, message: "missing required column '#{f.key}'" } })
+      end
+
+      @adapter.prepare_import(rows.map(&:last))
+      created = skipped = 0
+      errors = []
+
+      ActiveRecord::Base.transaction do
+        rows.each do |line, attrs|
+          outcome = import_one(attrs, line, errors)
+          created += 1 if outcome == :created
+          skipped += 1 if outcome == :skipped
+        end
+        raise ActiveRecord::Rollback if @dry_run || (@on_error == :abort && errors.any?)
+      end
+
+      aborted = @on_error == :abort && errors.any?
+      Result.new(committed: !@dry_run && !aborted, dry_run: @dry_run, created: aborted && !@dry_run ? 0 : created,
+                 skipped: skipped, errors: errors, ignored_columns: ignored)
+    end
+
+    private
+
+    def import_one(attrs, line, errors)
+      ActiveRecord::Base.transaction(requires_new: true) { @adapter.import_row(attrs) }
+    rescue DataTransfer::RowError => e
+      errors << { row: line, field: e.field, message: e.message }
+      nil
+    rescue ActiveRecord::RecordInvalid => e
+      errors << { row: line, field: nil, message: e.record.errors.full_messages.to_sentence }
+      nil
+    end
+
+    def failure(ignored, errors)
+      Result.new(committed: false, dry_run: @dry_run, created: 0, skipped: 0, errors: errors, ignored_columns: ignored)
+    end
+
+    # Returns [{column_index => field_key}, [[line_number, attrs], ...], ignored_headers]
+    def parse
+      text = read_text
+      table = begin
+        CSV.parse(text, headers: true, skip_blanks: true)
+      rescue CSV::MalformedCSVError => e
+        raise FileError, "Malformed CSV: #{e.message}"
+      end
+      raise FileError, "Too many rows (maximum #{MAX_ROWS})" if table.size > MAX_ROWS
+
+      lookup = {}
+      @adapter.importable_fields.each { |f| f.header_names.each { |h| lookup[h] ||= f.key } }
+      mapping = {}
+      ignored = []
+      (table.headers || []).each_with_index do |header, i|
+        key = lookup[DataTransfer.normalize_header(header)]
+        key ? mapping[i] = key : ignored << header.to_s.strip
+      end
+
+      rows = table.each_with_index.map do |row, idx|
+        attrs = mapping.each_with_object({}) { |(i, key), h| h[key] = row[i]&.strip }
+        [idx + 2, attrs] # header is line 1
+      end
+      [mapping, rows, ignored]
+    end
+
+    def read_text
+      data = @io.read(MAX_BYTES + 1).to_s
+      raise FileError, "File too large (maximum #{MAX_BYTES / 1.megabyte} MB)" if data.bytesize > MAX_BYTES
+
+      data.force_encoding(Encoding::UTF_8)
+      raise FileError, 'File is not valid UTF-8' unless data.valid_encoding?
+
+      data.delete_prefix("﻿")
+    end
+  end
+end

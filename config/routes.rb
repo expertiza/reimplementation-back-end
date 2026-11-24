@@ -26,6 +26,9 @@ Rails.application.routes.draw do
       resources :assignments do
         member do
           get :review_grades_out_of_bounds
+          get 'participants/export', action: :export_participants
+          get 'participants/import_metadata', action: :participants_import_metadata
+          post 'participants/import', action: :import_participants
         end
         collection do
           post '/:assignment_id/add_participant/:user_id',action: :add_participant

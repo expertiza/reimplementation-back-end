@@ -181,6 +181,41 @@ class AssignmentsController < ApplicationController
     end
   end
 
+  # GET /assignments/:id/participants/import_metadata
+  # Describes the CSV fields so the UI can build its import/export modals.
+  def participants_import_metadata
+    render json: DataTransfer::Adapters::AssignmentRoster.new(Assignment.find(params[:id])).metadata, status: :ok
+  end
+
+  # POST /assignments/:id/participants/import   (multipart: file, dry_run, on_error)
+  def import_participants
+    assignment = Assignment.find(params[:id])
+    file = params[:file]
+    return render json: { error: 'file is required' }, status: :unprocessable_entity unless file.respond_to?(:read)
+
+    result = DataTransfer::Importer.new(
+      adapter: DataTransfer::Adapters::AssignmentRoster.new(assignment),
+      io: file,
+      dry_run: ActiveModel::Type::Boolean.new.cast(params[:dry_run]) || false,
+      on_error: params[:on_error].presence || :abort
+    ).call
+    status = result.errors.empty? || result.dry_run ? :ok : :unprocessable_entity
+    render json: result.to_h, status: status
+  rescue DataTransfer::FileError, ArgumentError => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # GET /assignments/:id/participants/export?columns=username,handle
+  def export_participants
+    assignment = Assignment.find(params[:id])
+    columns = params[:columns].to_s.split(',').map(&:strip).reject(&:empty?)
+    csv = DataTransfer::Exporter.new(adapter: DataTransfer::Adapters::AssignmentRoster.new(assignment),
+                                     columns: columns).to_csv
+    send_data csv, type: 'text/csv', filename: "assignment_#{assignment.id}_participants.csv"
+  rescue ArgumentError => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
   # remove participant from assignment
   def remove_participant
     user = User.find_by(id: params[:user_id])
