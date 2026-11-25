@@ -11,7 +11,7 @@
 # It's strongly recommended that you check this file into your version control system.
 
 ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
-  create_table "account_requests", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "account_requests", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "role_id"
     t.bigint "institution_id"
     t.string "email"
@@ -25,7 +25,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["role_id"], name: "fk_canon_account_requests_role_id"
   end
 
-  create_table "answer_tags", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "answer_tags", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "answer_id"
     t.bigint "tag_prompt_deployment_id"
     t.bigint "user_id"
@@ -38,8 +38,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "index_answer_tags_on_user_id"
   end
 
-  create_table "answers", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "answers", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "item_id", default: 0
+    t.integer "response_id"
     t.integer "answer"
     t.text "comments"
     t.integer "response_id"
@@ -49,7 +50,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["response_id"], name: "fk_score_response"
   end
 
-  create_table "assignment_questionnaires", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "assignment_questionnaires", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "assignment_id"
     t.integer "questionnaire_id"
     t.integer "notification_threshold", default: 15
@@ -65,7 +66,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["questionnaire_id"], name: "fk_aq_questionnaire_id"
   end
 
-  create_table "assignments", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "assignments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
     t.string "name"
@@ -137,7 +138,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["sample_assignment_id"], name: "fk_rails_b01b82a1a2"
   end
 
-  create_table "assignments_duties", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "assignments_duties", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "assignment_id"
     t.bigint "duty_id"
     t.datetime "created_at", precision: nil
@@ -146,15 +147,15 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["duty_id"], name: "fk_rails_cad6186f05"
   end
 
-  create_table "bookmark_ratings", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
-    t.integer "artifact_id"
-    t.integer "rater_id"
+  create_table "bookmark_ratings", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.integer "bookmark_id"
+    t.integer "user_id"
     t.integer "rating"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "bookmarks", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "bookmarks", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.text "url"
     t.text "title"
     t.text "description"
@@ -165,12 +166,12 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["topic_id"], name: "index_bookmarks_on_topic_id"
   end
 
-  create_table "cakes", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "cakes", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "courses", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "courses", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.bigint "instructor_id"
     t.string "directory_path"
@@ -184,15 +185,15 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["instructor_id"], name: "fk_course_users"
   end
 
-  create_table "deadline_rights", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "deadline_rights", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
   end
 
-  create_table "deadline_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "deadline_types", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
   end
 
-  create_table "due_dates", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "due_dates", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.datetime "due_at", precision: nil
     t.integer "deadline_type_id"
     t.bigint "assignment_id"
@@ -220,7 +221,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["submission_allowed_id"], name: "fk_due_date_submission_allowed"
   end
 
-  create_table "duties", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "duties", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.integer "max_members_for_duty"
     t.bigint "assignment_id"
@@ -232,13 +233,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["instructor_id"], name: "fk_canon_duties_instructor_id"
   end
 
-  create_table "institutions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "institutions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "invitations", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "invitations", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "assignment_id"
     t.bigint "from_id"
     t.bigint "to_id"
@@ -250,7 +251,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["to_id"], name: "fk_invitationto_users"
   end
 
-  create_table "items", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "items", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.text "txt"
     t.integer "weight"
     t.bigint "questionnaire_id"
@@ -268,7 +269,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["questionnaire_id"], name: "fk_question_questionnaires"
   end
 
-  create_table "join_team_requests", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "join_team_requests", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "participant_id"
     t.integer "team_id"
     t.text "comments"
@@ -278,11 +279,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.string "reply_status"
   end
 
-  create_table "languages", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "languages", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
   end
 
-  create_table "late_policies", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "late_policies", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.float "penalty_per_unit"
     t.integer "max_penalty", default: 0
     t.string "penalty_unit"
@@ -293,7 +294,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["instructor_id"], name: "fk_instructor_id"
   end
 
-  create_table "nodes", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "nodes", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "parent_id"
     t.integer "node_object_id"
     t.string "type"
@@ -301,7 +302,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "participants", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "participants", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "user_id"
     t.boolean "can_submit", default: true
     t.boolean "can_review", default: true
     t.bigint "user_id"
@@ -326,17 +328,17 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "fk_participant_users"
   end
 
-  create_table "password_resets", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "password_resets", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "user_email"
     t.string "token"
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "permissions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "permissions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
   end
 
-  create_table "project_topics", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "project_topics", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.text "topic_name"
     t.bigint "assignment_id"
     t.integer "max_choosers", default: 0
@@ -352,8 +354,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["assignment_id"], name: "index_project_topics_on_assignment_id"
   end
 
-  create_table "question_advice", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
-    t.bigint "question_id"
+  create_table "question_advices", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "question_id", null: false
     t.integer "score"
     t.text "advice"
     t.datetime "created_at", precision: nil
@@ -361,20 +363,20 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["question_id"], name: "fk_question_question_advices"
   end
 
-  create_table "question_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "question_types", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.text "type"
     t.datetime "created_at", precision: nil
     t.string "name"
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "questionnaire_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "questionnaire_types", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "questionnaires", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "questionnaires", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.integer "instructor_id"
     t.boolean "private"
@@ -390,7 +392,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.string "questionnaire_type"
   end
 
-  create_table "quiz_question_choices", id: :integer, charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "quiz_question_choices",
+               id: :integer,
+               charset: "latin1",
+               collation: "latin1_swedish_ci",
+               force: :cascade do |t|
     t.integer "question_id"
     t.text "txt"
     t.boolean "is_correct", default: false
@@ -398,7 +404,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "response_maps", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "response_maps", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "reviewed_object_id", default: 0
     t.integer "reviewer_id", default: 0
     t.integer "reviewee_id", default: 0
@@ -410,7 +416,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["reviewer_id"], name: "fk_response_map_reviewer"
   end
 
-  create_table "responses", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "responses", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "response_map_id", default: 0
     t.text "additional_comment"
     t.datetime "created_at", precision: nil
@@ -422,13 +428,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["response_map_id"], name: "fk_response_response_map"
   end
 
-  create_table "resubmission_times", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "resubmission_times", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "participant_id"
     t.datetime "resubmitted_at", precision: nil
     t.index ["participant_id"], name: "fk_resubmission_times_participants"
   end
 
-  create_table "review_bids", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "review_bids", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "priority"
     t.bigint "project_topic_id"
     t.bigint "participant_id"
@@ -442,7 +448,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "fk_rails_6041e1cdb9"
   end
 
-  create_table "review_comment_paste_bins", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "review_comment_paste_bins", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "review_grade_id"
     t.string "title"
     t.text "review_comment", size: :medium
@@ -451,7 +457,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["review_grade_id"], name: "fk_rails_0a539bcc81"
   end
 
-  create_table "review_grades", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "review_grades", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "participant_id"
     t.float "grade_for_reviewer"
     t.text "comment_for_reviewer", size: :medium
@@ -461,7 +467,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["participant_id"], name: "fk_rails_29587cf6a9"
   end
 
-  create_table "roles", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "roles", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.bigint "parent_id"
     t.text "description"
@@ -472,21 +478,21 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["parent_id"], name: "fk_role_parent_id"
   end
 
-  create_table "roles_permissions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "roles_permissions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "role_id"
     t.integer "permission_id"
     t.index ["permission_id"], name: "fk_roles_permission_permission_id"
     t.index ["role_id"], name: "fk_roles_permission_role_id"
   end
 
-  create_table "sample_reviews", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "sample_reviews", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "assignment_id"
     t.integer "response_id"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "signed_up_teams", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "signed_up_teams", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "project_topic_id"
     t.bigint "team_id"
     t.boolean "is_waitlisted"
@@ -499,7 +505,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["team_id"], name: "fk_canon_signed_up_teams_team_id"
   end
 
-  create_table "submission_records", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "submission_records", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
     t.text "record_type"
@@ -510,7 +516,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.integer "assignment_id"
   end
 
-  create_table "suggestion_comments", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "suggestion_comments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.text "comments"
     t.string "commenter"
     t.string "vote"
@@ -520,7 +526,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "suggestions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "suggestions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "assignment_id"
     t.string "title"
     t.text "description"
@@ -529,7 +535,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.string "signup_preference"
   end
 
-  create_table "survey_deployments", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "survey_deployments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "questionnaire_id"
     t.datetime "start_date", precision: nil
     t.datetime "end_date", precision: nil
@@ -541,16 +547,17 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["questionnaire_id"], name: "fk_rails_7c62b6ef2b"
   end
 
-  create_table "ta_mappings", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
-    t.bigint "course_id"
-    t.bigint "user_id"
-    t.datetime "created_at", precision: nil
-    t.datetime "updated_at", precision: nil
-    t.index ["course_id"], name: "fk_ta_mappings_course_id"
+  create_table "ta_mappings", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "course_id", null: false
+    t.bigint "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["course_id"], name: "index_ta_mappings_on_course_id"
+    t.index ["user_id"], name: "fk_ta_mapping_users"
     t.index ["user_id"], name: "index_ta_mappings_on_user_id"
   end
 
-  create_table "tag_prompt_deployments", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "tag_prompt_deployments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "tag_prompt_id"
     t.bigint "assignment_id"
     t.bigint "questionnaire_id"
@@ -563,7 +570,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["tag_prompt_id"], name: "index_tag_prompt_deployments_on_tag_prompt_id"
   end
 
-  create_table "tag_prompts", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "tag_prompts", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "prompt"
     t.string "desc"
     t.string "control_type"
@@ -571,7 +578,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "teams", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "teams", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.integer "parent_id"
     t.string "type"
@@ -583,7 +590,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "teams_participants", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "teams_participants", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "team_id"
     t.integer "user_id"
     t.integer "duty_id"
@@ -596,7 +603,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "fk_teams_users"
   end
 
-  create_table "teams_users", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "teams_users", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "team_id"
     t.bigint "user_id"
     t.datetime "created_at", precision: nil
@@ -605,7 +612,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "index_teams_users_on_user_id"
   end
 
-  create_table "topic_bids", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "topic_bids", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "topic_id"
     t.integer "team_id"
     t.integer "priority"
@@ -613,7 +620,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "track_notifications", charset: "utf8mb4", collation: "utf8mb4_general_ci", options: "ENGINE=MyISAM", force: :cascade do |t|
+  create_table "track_notifications", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", options: "ENGINE=MyISAM", force: :cascade do |t|
     t.integer "user_id"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
@@ -622,13 +629,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["user_id"], name: "user_id"
   end
 
-  create_table "tree_folders", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "tree_folders", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name"
     t.string "child_type"
     t.integer "parent_id"
   end
 
-  create_table "user_pastebins", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "user_pastebins", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "user_id"
     t.string "short_form"
     t.text "long_form", size: :medium
@@ -636,7 +643,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", precision: nil
   end
 
-  create_table "users", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+  create_table "users", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "username"
     t.bigint "role_id"
     t.string "name"
