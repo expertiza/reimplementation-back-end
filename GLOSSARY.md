@@ -56,3 +56,19 @@ database to the exact canonical shape: drops every legacy-only table, widens
 keys to BIGINT, normalizes types, defaults, and character sets, and
 re-creates the canonical foreign keys and the `score_views` view.
 _Avoid_: cleanup, final migration, the big DDL
+
+### Domain terms
+
+**Duty**:
+A named team role (e.g. "Scrum master", "Reviewer") owned by an instructor
+and linked to assignments through the `assignments_duties` join table. Team
+members hold a duty (`teams_participants.duty_id`); it drives role-based
+behaviors such as duty-specific review rubrics.
+_Avoid_: role, team role
+
+**Duty rubric**:
+A questionnaire bound to a duty (`questionnaires.duty_id`): the rubric an
+assignment uses when the questionnaire is deployed for that duty. One
+questionnaire serves at most one duty; the per-assignment binding
+(`assignment_questionnaires`) carries no duty of its own.
+_Avoid_: duty questionnaire, role rubric

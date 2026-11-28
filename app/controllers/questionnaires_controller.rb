@@ -109,7 +109,7 @@ class QuestionnairesController < ApplicationController
 
   def questionnaire_params
     params.require(:questionnaire).permit(
-      :name, :questionnaire_type, :private, :min_item_score, :max_item_score, :instructor_id,
+      :name, :questionnaire_type, :private, :min_item_score, :max_item_score, :instructor_id, :duty_id,
       items_attributes: %i[id txt item_type weight seq min_label max_label
                            alternatives size break_before _destroy]
     )

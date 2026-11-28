@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_13_000001) do
   create_table "account_requests", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "role_id"
     t.bigint "institution_id"
@@ -43,7 +43,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.integer "response_id"
     t.integer "answer"
     t.text "comments"
-    t.integer "response_id"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
     t.index ["item_id"], name: "fk_score_questions"
@@ -58,11 +57,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.integer "used_in_round"
     t.boolean "dropdown", default: false, null: false
     t.bigint "topic_id"
-    t.bigint "duty_id"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
     t.index ["assignment_id"], name: "fk_aq_assignments_id"
-    t.index ["duty_id"], name: "index_assignment_questionnaires_on_duty_id"
     t.index ["questionnaire_id"], name: "fk_aq_questionnaire_id"
   end
 
@@ -306,7 +303,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.bigint "user_id"
     t.boolean "can_submit", default: true
     t.boolean "can_review", default: true
-    t.bigint "user_id"
     t.integer "parent_id"
     t.boolean "permission_granted", default: false
     t.float "grade"
@@ -390,13 +386,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.string "display_type"
     t.text "instruction_loc"
     t.string "questionnaire_type"
+    t.bigint "duty_id"
+    t.index ["duty_id"], name: "index_questionnaires_on_duty_id"
   end
 
-  create_table "quiz_question_choices",
-               id: :integer,
-               charset: "latin1",
-               collation: "latin1_swedish_ci",
-               force: :cascade do |t|
+  create_table "quiz_question_choices", id: :integer, charset: "latin1", collation: "latin1_swedish_ci", force: :cascade do |t|
     t.integer "question_id"
     t.text "txt"
     t.boolean "is_correct", default: false
@@ -672,7 +666,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.index ["role_id"], name: "fk_user_role_id"
   end
 
-  create_table "wiki_types", id: :integer, charset: "utf8mb3", force: :cascade do |t|
+  create_table "wiki_types", id: :integer, charset: "utf8mb3", collation: "utf8mb3_general_ci", force: :cascade do |t|
     t.string "name", default: "", null: false
   end
 
@@ -695,7 +689,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
   add_foreign_key "participants", "teams", name: "fk_canon_participants_team_id"
   add_foreign_key "participants", "users", name: "fk_canon_participants_user_id"
   add_foreign_key "project_topics", "assignments", name: "fk_canon_project_topics_assignment_id"
-  add_foreign_key "question_advice", "items", column: "question_id", name: "fk_canon_question_advice_question_id"
   add_foreign_key "resubmission_times", "participants", name: "fk_canon_resubmission_times_participant_id"
   add_foreign_key "review_bids", "assignments", name: "fk_canon_review_bids_assignment_id"
   add_foreign_key "review_bids", "participants", name: "fk_canon_review_bids_participant_id"

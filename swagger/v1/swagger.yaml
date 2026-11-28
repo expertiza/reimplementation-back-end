@@ -1093,6 +1093,8 @@ paths:
                   type: integer
                 instructor_id:
                   type: integer
+                duty_id:
+                  type: integer
               required:
               - id
               - name
