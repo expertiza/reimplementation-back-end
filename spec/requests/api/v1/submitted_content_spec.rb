@@ -202,6 +202,26 @@ RSpec.describe 'Submitted Content API', type: :request do
         end
       end
 
+      response(201, 'persists assignment_id when provided') do
+        let(:submitted_content) do
+          {
+            submitted_content: {
+              content: '/path/to/submission.txt',
+              operation: 'Submit File',
+              team_id: team.id,
+              submitted_by: student.name,
+              assignment_id: assignment.id,
+            }
+          }
+        end
+
+        run_test! do
+          expect(response).to have_http_status(:created)
+          parsed = json
+          expect(parsed['assignment_id']).to eq(assignment.id)
+        end
+      end
+
       response(422, 'unprocessable entity') do
         let(:submitted_content) do
           {

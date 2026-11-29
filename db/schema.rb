@@ -145,8 +145,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_13_000001) do
   end
 
   create_table "bookmark_ratings", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
-    t.integer "bookmark_id"
-    t.integer "user_id"
+    t.integer "artifact_id"
+    t.integer "rater_id"
     t.integer "rating"
     t.datetime "created_at", precision: nil
     t.datetime "updated_at", precision: nil
@@ -350,8 +350,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_13_000001) do
     t.index ["assignment_id"], name: "index_project_topics_on_assignment_id"
   end
 
-  create_table "question_advices", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
-    t.bigint "question_id", null: false
+  create_table "question_advice", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "question_id"
     t.integer "score"
     t.text "advice"
     t.datetime "created_at", precision: nil
@@ -689,6 +689,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_13_000001) do
   add_foreign_key "participants", "teams", name: "fk_canon_participants_team_id"
   add_foreign_key "participants", "users", name: "fk_canon_participants_user_id"
   add_foreign_key "project_topics", "assignments", name: "fk_canon_project_topics_assignment_id"
+  add_foreign_key "question_advice", "items", column: "question_id", name: "fk_canon_question_advice_question_id"
   add_foreign_key "resubmission_times", "participants", name: "fk_canon_resubmission_times_participant_id"
   add_foreign_key "review_bids", "assignments", name: "fk_canon_review_bids_assignment_id"
   add_foreign_key "review_bids", "participants", name: "fk_canon_review_bids_participant_id"

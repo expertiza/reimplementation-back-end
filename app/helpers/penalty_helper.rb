@@ -35,14 +35,19 @@ module PenaltyHelper
   end
 
   def submission_penalty(participant, assignment, policy)
+    # The canonical due_dates table keys on assignment_id (the legacy
+    # parent_id column no longer exists), so scope on it directly.
     due_date_record = AssignmentDueDate.where(
       deadline_type_id: ExpertizaConstants::DeadlineTypes::SUBMISSION,
-      parent_id: assignment.id
+      assignment_id: assignment.id
     ).first
     return 0 unless due_date_record
 
     due_date     = due_date_record.due_at
-    records      = SubmissionRecord.where(team_id: participant.team.id)
+    # Scope on the team's submissions for THIS assignment: the team may have
+    # submitted for other assignments, which must not count against this
+    # assignment's late penalty.
+    records      = SubmissionRecord.where(team_id: participant.team.id, assignment_id: assignment.id)
     late_records = records.select { |r| r.updated_at > due_date }
 
     if late_records.any?

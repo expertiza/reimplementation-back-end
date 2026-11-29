@@ -11,9 +11,16 @@ require 'rspec/rails'
 require 'factory_bot_rails'
 require 'database_cleaner/active_record'
 
-# Override DATABASE_URL for tests to prevent remote DB errors
+# Tests connect through TEST_DATABASE_URL (see the test block in
+# config/database.yml). Respect an explicitly supplied value so the suite can
+# run natively against a port-mapped MySQL, e.g.:
+#   TEST_DATABASE_URL=mysql2://root:expertiza@127.0.0.1/reimplementation_test
+# The default targets the Docker Compose networked DB container.
 if Rails.env.test?
- ENV['DATABASE_URL'] = 'mysql2://root:expertiza@db:3306/reimplementation_test'
+  ENV['TEST_DATABASE_URL'] ||= 'mysql2://root:expertiza@db:3306/reimplementation_test'
+  # Keep the legacy DATABASE_URL override so anything else reading it in the
+  # test process also targets the test database rather than a remote dev one.
+  ENV['DATABASE_URL'] = ENV['TEST_DATABASE_URL']
 end
 
 # frozen_string_literal: true

@@ -4,6 +4,8 @@
 The SQL is executed from the file itself (db/legacy_convergence.sql) at
 migration time to keep the migration free of long escaped SQL strings;
 the FK drops are extracted into guarded Ruby. Run from the repo root.
+
+The print() calls are intentional diagnostic output for the one-off run.
 """
 import os
 import re

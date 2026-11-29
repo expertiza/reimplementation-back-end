@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # One-off parity checker: canonical db/schema.rb vs a raw MySQL dump.
 # Usage: python db/parity_diff.py <mysqldump.sql.txt> [db/schema.rb]
+# The print() calls below are the CLI's intended report output (not debug).
 import re
 import sys
 

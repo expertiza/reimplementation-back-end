@@ -101,9 +101,11 @@ class QuestionnairesController < ApplicationController
   def ensure_item_scores_non_negative
     return unless params[:questionnaire].present?
 
+    # The model attributes are min_item_score / max_item_score (the *_question_score
+    # names were legacy aliases); the guard must check the names the client sends.
     errors = []
-    errors << 'Minimum question score cannot be negative' if params[:questionnaire][:min_question_score].to_i.negative?
-    errors << 'Maximum question score cannot be negative' if params[:questionnaire][:max_question_score].to_i.negative?
+    errors << 'Minimum item score cannot be negative' if params[:questionnaire][:min_item_score].to_i.negative?
+    errors << 'Maximum item score cannot be negative' if params[:questionnaire][:max_item_score].to_i.negative?
     render json: errors, status: :unprocessable_entity if errors.any?
   end
 

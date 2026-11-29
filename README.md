@@ -80,6 +80,14 @@ migrations, so the development database ends up in the canonical schema shape.
 > WARNING: The procedure **deletes the current development database contents**
 > (Docker volume reset) and replaces them with the legacy data.
 
+> NOTE: Bringing the legacy data in required in-place edits to several
+> already-merged migrations, plus the destructive SQL in `docs/migration/`
+> and `db/`. In-place edits only affect databases that have not yet recorded
+> those migration versions: a fresh `rake db:migrate` produces the canonical
+> schema shape, and the convergence migration (`20261101000005`) brings an
+> already-migrated database to it. The SQL scripts drop tables and columns
+> and must never be run against a populated or production database.
+
 The full runbook (script usage, manual steps, verification, caveats) lives in
 [docs/legacy-expertiza-migration.md](docs/legacy-expertiza-migration.md).
 

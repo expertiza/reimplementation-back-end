@@ -14,13 +14,17 @@ class AccountRequestsController < ApplicationController
 
   # POST /account_requests
   def create
+    # Check if the username is already taken BEFORE saving, so a rejected
+    # request is never persisted. (The model re-validates this on create
+    # as a backstop.) Read from the raw params: account_request_params has
+    # side effects on the status param and must be called exactly once.
+    if User.exists?(username: params.dig(:account_request, :username))
+      render json: { error: 'Username already exists in the system' }, status: :unprocessable_entity
+      return
+    end
+
     @account_request = AccountRequest.new(account_request_params)
     if @account_request.save
-      # Check if username already exists in Users table
-      if User.exists?(username: @account_request.username)
-        render json: { error: 'Username already exists in the system' }, status: :unprocessable_entity
-        return
-      end
       response = { account_request: @account_request }
       if User.find_by(email: @account_request.email)
         response[:warnings] = 'WARNING: User with this email already exists!'

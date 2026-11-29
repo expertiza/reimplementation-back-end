@@ -3,6 +3,19 @@
 --- Then it modifies the migration structure to align with the new schema
 ---
 
+-- ============================================================================
+-- WARNING: DANGEROUS, DESTRUCTIVE SCRIPT - DO NOT RUN ON A POPULATED DATABASE.
+--
+-- This script renames/drops columns and DROPs tables (see the DROP TABLE and
+-- drop_column_if_exists calls below) while transforming the *anonymization*
+-- database (expertiza_anonymization, the legacy Expertiza dump) toward the
+-- reimplementation schema. It is part of the documented legacy import
+-- workflow only (docs/legacy-expertiza-migration.md). Always take a full
+-- mysqldump backup first, and never point it at a development/production
+-- database that contains real data.
+-- ============================================================================
+
+
 USE expertiza_anonymization;
 SET FOREIGN_KEY_CHECKS = 0;
 
@@ -368,7 +381,9 @@ CALL drop_questionnaires_display_type();
 --------------------------------------------------
 CALL rename_if_exists('submission_records','type','record_type','TEXT');
 CALL rename_if_exists('submission_records','user','submitted_by','VARCHAR(255)');
-CALL drop_column_if_exists('submission_records','assignment_id');
+-- NOTE: submission_records.assignment_id is intentionally KEPT: the canonical
+-- schema has the column, PenaltyHelper scopes late submissions by it, and the
+-- app persists it on new submissions.
 
 --------------------------------------------------
 -- signed_up_teams: add columns and copy data (if possible)

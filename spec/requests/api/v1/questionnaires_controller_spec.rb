@@ -281,6 +281,16 @@ RSpec.describe 'questionnaires', type: :request do
           expect(response.body).to_not include('"min_item_score":10')
         end
       end
+
+      # put request on /questionnaires/{id} returns 422 when a negative item score is sent
+      response(422, 'unprocessable entity - negative item score') do
+        let(:body_params) do
+          { min_item_score: -1 }
+        end
+        run_test! do
+          expect(response.body).to include('Minimum item score cannot be negative')
+        end
+      end
     end
 
     patch('update questionnaire') do
@@ -330,6 +340,16 @@ RSpec.describe 'questionnaires', type: :request do
         schema type: :array, items: { type: :string }
         run_test! do
           expect(response.body).to_not include('"min_item_score":10')
+        end
+      end
+
+      # patch request on /questionnaires/{id} returns 422 when a negative item score is sent
+      response(422, 'unprocessable entity - negative item score') do
+        let(:body_params) do
+          { max_item_score: -5 }
+        end
+        run_test! do
+          expect(response.body).to include('Maximum item score cannot be negative')
         end
       end
     end
