@@ -7,10 +7,6 @@ module DataTransfer
     # delegated to <participant_class>.enroll so handle defaults match single-user
     # enrollment.
     class ParticipantRoster < Base
-      BOOLEANS = {
-        'true' => true, '1' => true, 'yes' => true, 'y' => true,
-        'false' => false, '0' => false, 'no' => false, 'n' => false
-      }.freeze
       PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 
       # Opt-in: create a student account for usernames that do not exist yet
@@ -18,7 +14,8 @@ module DataTransfer
       attr_writer :create_missing_users
       attr_reader :users_created
 
-      def initialize(parent)
+      def initialize(parent, current_user: nil)
+        super
         @parent = parent
         @create_missing_users = false
         @users_created = 0
