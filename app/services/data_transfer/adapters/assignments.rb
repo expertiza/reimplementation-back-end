@@ -2,6 +2,8 @@
 
 module DataTransfer
   module Adapters
+    # Assignments of one course; every imported assignment belongs to that course and
+    # its instructor.
     class Assignments < Base
       BOOLS = %w[private has_teams has_topics require_quiz staggered_deadline allow_suggestions].freeze
       INTS = %w[max_team_size num_reviews num_reviewers rounds_of_reviews].freeze
@@ -9,8 +11,6 @@ module DataTransfer
       def fields
         @fields ||= [
           Field.build(:name, label: 'Name', required: true),
-          Field.build(:course, label: 'Course name', external: true),
-          Field.build(:instructor, label: 'Instructor username', external: true),
           Field.build(:directory_path, label: 'Directory path'),
           Field.build(:spec_location, label: 'Spec location'),
           *BOOLS.map { |f| Field.build(f) },
@@ -24,16 +24,9 @@ module DataTransfer
         name = attrs['name'].to_s
         raise RowError.new('is required', field: 'name') if name.empty?
 
-        owner = resolve_owner(attrs['instructor'])
         values = coerce(attrs, strings: %w[directory_path spec_location], booleans: BOOLS, integers: INTS)
-        if attrs['course'].present?
-          course = visible_courses.find_by(name: attrs['course'])
-          raise RowError.new("unknown course '#{attrs['course']}'", field: 'course') unless course
 
-          values[:course_id] = course.id
-        end
-
-        assignment = Assignment.find_by(name: name, instructor_id: owner.id)
+        assignment = scope.assignments.find_by(name: name)
         if assignment
           return :skipped unless dup_action == UPDATE
 
@@ -44,19 +37,13 @@ module DataTransfer
           return :updated
         end
 
-        save_or_row_error!(Assignment.new(values.merge(name: name, instructor_id: owner.id)))
+        save_or_row_error!(Assignment.new(values.merge(name: name, course_id: scope.id, instructor_id: scope.instructor_id)))
         :created
       end
 
-      def export_scope = visible_assignments.includes(:course, :instructor).order(:id)
+      def export_scope = scope.assignments.order(:id)
 
-      def export_value(assignment, key)
-        case key
-        when 'course' then assignment.course&.name
-        when 'instructor' then assignment.instructor&.username
-        else assignment.public_send(key)
-        end
-      end
+      def export_value(assignment, key) = assignment.public_send(key)
     end
   end
 end

@@ -30,7 +30,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
   end
 
   describe 'authorization' do
-    %w[User Course Assignment Questionnaire].each do |klass|
+    %w[User Course Questionnaire].each do |klass|
       it "keeps #{klass} import/export from students and TAs" do
         [student, ta].each do |u|
           import(klass, "name\nx\n", user: u)
@@ -106,37 +106,42 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
   end
 
   describe 'Course and Assignment' do
-    it 'imports courses, then assignments attached to them, and exports both' do
+    it 'imports courses, then assignments inside a course, and exports both' do
       import('Course', "name,directory_path,institution\nCS517,cs517,NCSU\nCS600,,\n")
       expect(response).to have_http_status(:ok), response.body
       expect(Course.where(instructor_id: owner.id).pluck(:name)).to match_array(%w[CS517 CS600])
       expect(Course.find_by(name: 'CS600').directory_path).to eq('cs600')
 
-      import('Assignment', "name,course,max_team_size,has_teams,private\nHW1,CS517,3,yes,false\nHW2,,,,\n")
+      cs517 = Course.find_by(name: 'CS517')
+      import('Assignment', "name,max_team_size,has_teams,private\nHW1,3,yes,false\nHW2,,,\n", course_id: cs517.id)
       expect(response).to have_http_status(:ok), response.body
-      hw1 = Assignment.find_by(name: 'HW1')
-      expect(hw1).to have_attributes(instructor_id: owner.id, course_id: Course.find_by(name: 'CS517').id,
-                                     max_team_size: 3, has_teams: true)
+      expect(Assignment.find_by(name: 'HW1')).to have_attributes(instructor_id: owner.id, course_id: cs517.id,
+                                                                  max_team_size: 3, has_teams: true)
 
-      rows = export('Assignment').map(&:to_h)
+      rows = export('Assignment', course_id: cs517.id).map(&:to_h)
       expect(rows.map { |r| r['name'] }).to match_array(%w[HW1 HW2])
-      expect(rows.find { |r| r['name'] == 'HW1' }['course']).to eq('CS517')
+      expect(export('Assignment', course_id: Course.find_by(name: 'CS600').id).count).to eq(0)
     end
 
-    it 'rejects unknown courses, bad numbers and duplicates are skipped' do
-      Assignment.create!(name: 'HW1', instructor_id: owner.id)
-      import('Assignment', "name,course\nHW9,Missing\n")
-      expect(json['message']).to include("unknown course 'Missing'")
-      import('Assignment', "name,max_team_size\nHW9,lots\n")
+    it 'requires a course, rejects bad numbers, and skips duplicates' do
+      course = Course.create!(name: 'C', directory_path: 'c', instructor: owner, institution: institution)
+      Assignment.create!(name: 'HW1', instructor_id: owner.id, course_id: course.id)
+      import('Assignment', "name\nHW9\n")
+      expect(response).to have_http_status(:unprocessable_entity)
+      import('Assignment', "name,max_team_size\nHW9,lots\n", course_id: course.id)
       expect(json['message']).to include('must be a whole number')
-      import('Assignment', "name\nHW1\n")
+      import('Assignment', "name\nHW1\n", course_id: course.id)
       expect(json).to include('created' => 0, 'skipped' => 1)
     end
 
-    it 'does not let an instructor import into another instructor\'s course' do
-      Course.create!(name: 'Theirs', directory_path: 't', instructor: other, institution: institution)
-      import('Assignment', "name,course\nHW1,Theirs\n")
-      expect(response).to have_http_status(:unprocessable_entity)
+    it "does not let an instructor import into another instructor's course, nor a TA import at all" do
+      theirs = Course.create!(name: 'Theirs', directory_path: 't', instructor: other, institution: institution)
+      import('Assignment', "name\nHW1\n", course_id: theirs.id)
+      expect(response).to have_http_status(:forbidden)
+      mine = Course.create!(name: 'Mine', directory_path: 'm', instructor: owner, institution: institution)
+      TaMapping.create!(user_id: ta.id, course_id: mine.id)
+      import('Assignment', "name\nHW1\n", user: ta, course_id: mine.id)
+      expect(response).to have_http_status(:forbidden)
       expect(Assignment.find_by(name: 'HW1')).to be_nil
     end
   end
