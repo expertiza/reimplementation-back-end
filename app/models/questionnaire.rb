@@ -2,6 +2,10 @@
 
 class Questionnaire < ApplicationRecord
   belongs_to :instructor
+  # A questionnaire serves at most one duty (the "duty rubric"); the duty the
+  # rubric is used for when the questionnaire is deployed in an assignment.
+  # Surveys and other duty-less questionnaires keep this NULL.
+  belongs_to :duty, optional: true
   # the collection of items associated with this Questionnaire
   has_many :items, -> { order(:seq, :id) },
            class_name: 'Item',
@@ -61,7 +65,7 @@ class Questionnaire < ApplicationRecord
   def as_json(options = {})
     super(options.merge({
                           only: %i[id name private min_item_score max_item_score created_at updated_at
-                                   questionnaire_type
+                                   questionnaire_type duty_id
                                    instructor_id],
                           include: {
                             instructor: { only: %i[username name email role] },
