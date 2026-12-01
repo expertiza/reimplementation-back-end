@@ -119,6 +119,7 @@ class AssignmentTeam < Team
   end
 
   # Whether the team has submitted work or not
+  # Hyperlinks are checked first so the disk scan is skipped when they are present
   def has_submissions?
     submitted_hyperlinks.present? || submitted_files.any?
   end
