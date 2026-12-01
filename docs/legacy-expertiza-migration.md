@@ -13,8 +13,14 @@ Because the legacy tables already exist, the unguarded 2023-2025 migrations in
 duplicate columns, etc.). The supported way to load the legacy data into the
 development database is the repeatable procedure below, which:
 
-1. **Resets the Docker MySQL/Redis volumes** and starts a clean stack
-   (`db/init_databases.sql` recreates `reimplementation_development`).
+1. **Quarantines the non-init helper files in `db/`** (the whole `db/`
+   directory is mounted at `/docker-entrypoint-initdb.d`, where a fresh
+   init re-executes every top-level `.sh`/`.sql` and would abort),
+   **resets the Docker MariaDB/Redis volumes** (the `dev` compose profile;
+   the prod stack is untouched) and starts a clean stack
+   (`db/init_databases.sh` and the `MARIADB_DATABASE` env var recreate
+   `reimplementation_development`). The helper files are restored
+   automatically once the db container is up.
 2. **Imports the legacy dump** into `reimplementation_development` (the
    import strips the hardcoded `DEFINER` clauses from the legacy views — see
    caveats).
@@ -102,9 +108,12 @@ Properties:
   re-running `rake db:migrate`.
 - **Schema-safe** — on a legacy source it suppresses the post-migration
   `db/schema.rb` dump, so the committed canonical `db/schema.rb` (version
-  `2026_11_01_000005`) is never clobbered by a legacy-shaped dump.
+  `2026_11_12_000001`) is never clobbered by a legacy-shaped dump.
 
-**Expected end state:** the canonical 55 tables plus the framework
+**Expected end state** (with the committed `db/legacy_convergence.sql`; an
+in-flight working-tree regeneration that drops fewer tables will leave the
+legacy-only tables behind — reconcile it against this state first): the
+canonical 55 tables plus the framework
 `schema_migrations` and `ar_internal_metadata` — 57 base tables in steady
 state (a snapshot taken immediately after `rake db:migrate` shows 56, because
 the bridge drops `ar_internal_metadata` and Rails recreates it on the next
@@ -133,33 +142,46 @@ From the repository root:
   ```
 
 > ⚠️ The procedure **deletes the current development database contents**
-> (Docker volume reset) and replaces them with the legacy data. `rake db:seed`
-> is intentionally skipped — the legacy data is the content of the development
-> database.
+> (Docker volume reset) and replaces them with the legacy data. The `app`
+> service boots during the reset, and its entrypoint runs `db:prepare` +
+> `db:seed` on the pristine database; the import's `DROP TABLE IF EXISTS`
+> then wipes those seed rows, so the legacy data is what remains. (The app
+> may return 500s during the import/migration window; restart it afterwards.)
 
 ### Manual steps (equivalent)
 
 ```bash
-docker compose down -v
-docker compose up -d
-# wait for MySQL, then import (a few minutes):
+# Quarantine the non-init helper files in db/ (it is mounted at
+# /docker-entrypoint-initdb.d; a fresh init would re-execute them and abort):
+mkdir -p tmp/_initdb_quarantine
+for f in db/*.sh db/*.sql; do
+  [ "$(basename "$f")" = "init_databases.sh" ] && continue
+  mv "$f" tmp/_initdb_quarantine/
+done
+docker compose --profile dev down -v
+docker compose --profile dev up -d
+# Wait for the db container to be healthy, then restore the helper files:
+until docker compose --profile dev exec -T db sh -c "mysqladmin -uroot -pexpertiza ping" >/dev/null 2>&1; do sleep 2; done
+for f in tmp/_initdb_quarantine/*; do mv "$f" db/; done
+# Wait for MySQL, then import (a few minutes); the db container lives on
+# the project's `private` network (there is no `_default` network):
 # sed strips the hardcoded `DEFINER=`root`@`localhost` from the legacy views so
 # they take on the importing user as definer instead (portable across environments)
-docker run --rm --network reimplementation-back-end_default \
+docker run --rm --network reimplementation-back-end_private \
   -v "$(pwd)/anon_db/expertiza_anonymized_2026-10-20.sql":/dump:ro \
   mysql:8.0 sh -c "sed -e 's|/\*!50013 DEFINER=[^*]*\*/||' /dump | MYSQL_PWD=expertiza mysql -h db -uroot reimplementation_development"
 # mark the old migrations as applied:
-docker run --rm --network reimplementation-back-end_default \
+docker run --rm --network reimplementation-back-end_private \
   -v "$(pwd)/db/legacy_surgery.sql":/surgery:ro \
   mysql:8.0 sh -c "MYSQL_PWD=expertiza mysql -h db -uroot reimplementation_development < /surgery"
 # run only the guarded migrations:
-docker compose exec app sh -c "cd /app && RAILS_ENV=development bundle exec rake db:migrate"
+docker compose --profile dev exec app sh -c "cd /app && RAILS_ENV=development bundle exec rake db:migrate"
 ```
 
 ## Verification
 
 ```bash
-docker compose exec db mysql -uroot -pexpertiza reimplementation_development -e "
+docker compose --profile dev exec db mysql -uroot -pexpertiza reimplementation_development -e "
   SELECT COUNT(DISTINCT TABLE_NAME) AS tables
   FROM information_schema.tables
   WHERE table_schema = 'reimplementation_development' AND table_type = 'BASE TABLE';
@@ -169,13 +191,13 @@ docker compose exec db mysql -uroot -pexpertiza reimplementation_development -e 
          (SELECT COUNT(*) FROM participants) AS participants,
          (SELECT COUNT(*) FROM items) AS items;
 "
-docker compose exec app sh -c "cd /app && bin/rails runner db/smoke_test_legacy.rb"
+docker compose --profile dev exec app sh -c "cd /app && bin/rails runner db/smoke_test_legacy.rb"
 ```
 
 A full no-seed model smoke test is provided at `db/smoke_test_legacy.rb`
 (loads ~25 core models against the migrated data and prints row counts).
 
-Expected after a successful run: **57 base tables** in steady state (the
+Expected after a successful run (committed convergence payload): **57 base tables** in steady state (the
 canonical 55 plus `schema_migrations` and `ar_internal_metadata`; a snapshot
 taken immediately after `rake db:migrate` shows 56 until Rails recreates
 `ar_internal_metadata`) and **1 MySQL view**
@@ -224,7 +246,7 @@ passing Rails smoke test.
   those types is an application concern.
 - `db/schema.rb` **stays canonical** after the procedure: the convergence
   suppresses the post-migration schema dump on a legacy source, so the
-  committed `db/schema.rb` (version `2026_11_01_000005`) is never overwritten
+  committed `db/schema.rb` (version `2026_11_12_000001`) is never overwritten
   by a legacy-shaped dump. The development database itself holds the migrated
   legacy data.
 
