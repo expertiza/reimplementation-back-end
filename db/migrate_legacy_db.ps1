@@ -5,7 +5,14 @@
 # (anon_db\expertiza_anonymized_2026-10-20.sql) into the development database
 # of the reimplementation.
 #
-#   1. Resets the Docker MySQL/Redis volumes and starts a clean stack.
+#   1. Quarantines the non-init helper files in db/ (the whole db/
+#      directory is mounted at /docker-entrypoint-initdb.d, where a fresh
+#      MariaDB init re-executes every top-level .sh/.sql and would abort),
+#      resets the Docker MariaDB/Redis volumes (the `dev` compose profile
+#      only; the prod stack is untouched) and starts a clean stack. The
+#      helper files are restored automatically afterwards (also if a phase
+#      fails); if the process is killed hard, restore them from
+#      tmp\_initdb_quarantine.
 #   2. Imports the legacy dump into reimplementation_development.
 #   3. Rewrites schema_migrations so that the unguarded 2023-2025 migrations
 #      (which would collide with the legacy tables) are treated as applied.
@@ -31,10 +38,14 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 $dbName   = if ($env:DB_NAME) { $env:DBName } else { 'reimplementation_development' }
 $dump     = if ($env:DUMP) { Join-Path (Get-Location) $env:DUMP } else { Join-Path (Get-Location) 'anon_db\expertiza_anonymized_2026-10-20.sql' }
 $surgery  = Join-Path (Get-Location) 'db\legacy_surgery.sql'
-$network  = 'reimplementation-back-end_default'
-$volume   = 'reimplementation-back-end_expertiza-mysql'
+# The db container lives on the project's `private` compose network
+# (compose defines public/private; there is no `_default` network).
+$network  = 'reimplementation-back-end_private'
+$volume   = 'reimplementation-back-end_expertiza-mariadb'
 $tmpDir   = Join-Path (Get-Location) 'tmp'
+$quarantineDir = Join-Path $tmpDir '_initdb_quarantine'
 New-Item -ItemType Directory -Force $tmpDir | Out-Null
+New-Item -ItemType Directory -Force $quarantineDir | Out-Null
 
 if (-not (Test-Path $dump))    { throw "Legacy dump not found at $dump" }
 if (-not (Test-Path $surgery)) { throw "Surgery script not found at $surgery" }
@@ -48,10 +59,34 @@ function Stop-Phase([string]$name) {
   Write-Host ("`n   (done in {0}s) == {1} ==" -f $script:_phase.Elapsed.TotalSeconds, $name)
 }
 
+# db/ is mounted at /docker-entrypoint-initdb.d inside the db container; with
+# a FRESH data volume the MariaDB entrypoint re-executes every top-level
+# .sh/.sql there. The helper files (this script included!) would abort that
+# init (no docker CLI or rake inside the mariadb image, and the tables do not
+# exist yet), so quarantine everything except the intended init_databases.sh
+# before the reset, and restore once the db container is up (Restore-
+# InitdbFiles is also called from every throw path below phase 2).
+function Restore-InitdbFiles {
+  if ($script:restoredInitdb) { return }
+  $script:restoredInitdb = $true
+  $files = Get-ChildItem $quarantineDir -File -ErrorAction SilentlyContinue
+  if ($files) {
+    foreach ($q in $files) { Move-Item $q.FullName (Join-Path (Join-Path (Get-Location) 'db') $q.Name) -Force }
+    Write-Host '  (quarantined db/ helper files restored)'
+  }
+}
+foreach ($q in (Get-ChildItem 'db\*.sh', 'db\*.sql' -ErrorAction SilentlyContinue)) {
+  if ($q.Name -eq 'init_databases.sh') { continue }
+  Move-Item $q.FullName (Join-Path $quarantineDir $q.Name) -Force
+}
+
 # --- 1/5 reset + clean stack ---------------------------------------------
 Write-Host "`n== 1/5 Reset Docker volumes and start a clean stack ==" -ForegroundColor Cyan
 Start-Phase '1/5 Reset Docker volumes and start a clean stack'
-docker compose down -v
+# `--profile dev` is REQUIRED: the db/app services live in the dev profile,
+# so a bare `down`/`up` would not touch them (only the unprofiled redis would
+# start, and phase 2 would wait forever for a db container that never comes).
+docker compose --profile dev down -v
 # Wait until the MySQL volume is actually gone so a pristine one is created.
 for ($i = 0; $i -lt 60; $i++) {
   $still = docker volume ls --quiet --filter "name=$volume"
@@ -59,7 +94,7 @@ for ($i = 0; $i -lt 60; $i++) {
   docker volume rm $volume 2>$null | Out-Null
   Start-Sleep -Seconds 1
 }
-docker compose up -d
+docker compose --profile dev up -d
 Stop-Phase '1/5 Reset Docker volumes and start a clean stack'
 
 # --- 2/5 wait for MySQL ----------------------------------------------------
@@ -70,21 +105,31 @@ Start-Phase '2/5 Wait for MySQL'
 # so the ping loops below temporarily drop back to 'Continue'.
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-do {
+$ready = $false
+for ($i = 0; $i -lt 90; $i++) {
   Start-Sleep -Seconds 2
-  docker compose exec -T db sh -c "mysqladmin -uroot -p$rootPw ping" *> $null
-} while ($LASTEXITCODE -ne 0)
+  docker compose --profile dev exec -T db sh -c "mysqladmin -uroot -p$rootPw ping" *> $null
+  if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+}
 $ErrorActionPreference = $prevEap
+if (-not $ready) { Restore-InitdbFiles; throw 'db container did not become ready within 180s; run "docker compose --profile dev logs db" (a failing init file in db/ is a common cause)' }
 # Verify that the database was created (it should be created by the init script).
-$out = docker compose exec -T db sh -c "mysql -uroot -p$rootPw -e 'SHOW DATABASES;' 2>/dev/null"
-if ($out -notmatch [regex]::Escape($dbName)) { throw "$dbName was not created" }
+$out = docker compose --profile dev exec -T db sh -c "mysql -uroot -p$rootPw -e 'SHOW DATABASES;' 2>/dev/null"
+if ($out -notmatch [regex]::Escape($dbName)) { Restore-InitdbFiles; throw "$dbName was not created (check 'docker compose --profile dev logs db')" }
 
 # After init the MySQL server is still starting up, so wait until it is fully ready to accept connections.
-do {
+$ready = $false
+for ($i = 0; $i -lt 90; $i++) {
   Start-Sleep -Seconds 2
-  docker compose exec -T db sh -c "mysqladmin -uroot -p$rootPw ping" *> $null
-} while ($LASTEXITCODE -ne 0)
+  docker compose --profile dev exec -T db sh -c "mysqladmin -uroot -p$rootPw ping" *> $null
+  if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+}
 $ErrorActionPreference = $prevEap
+if (-not $ready) { Restore-InitdbFiles; throw 'db container did not become fully ready within 180s; run "docker compose --profile dev logs db"' }
+# The server only starts accepting connections AFTER the entrypoint has
+# processed the init files, so by now the fresh init is done and the
+# quarantined db/ helper files can go home.
+Restore-InitdbFiles
 Stop-Phase '2/5 Wait for MySQL'
 
 # --- 3/5 import the legacy dump -------------------------------------------
@@ -105,7 +150,7 @@ Get-Content "$tmpDir\import.log" | Select-String -Pattern 'real|error|ERROR'
 Stop-Phase '3/5 Import the legacy Expertiza dump'
 
 # Dump current schema of the database for reference (not strictly necessary, but useful for debugging).
-docker compose exec -T db sh -c "mysqldump -uroot -p$rootPw --no-data $dbName > /docker-entrypoint-initdb.d/rei_dev_legacy_schema.sql.txt"
+docker compose --profile dev exec -T db sh -c "mysqldump -uroot -p$rootPw --no-data $dbName > /docker-entrypoint-initdb.d/rei_dev_legacy_schema.sql.txt"
 
 # --- 4/5 schema_migrations surgery -----------------------------------------
 Write-Host "`n== 4/5 Mark the old migrations as applied (schema_migrations surgery) ==" -ForegroundColor Cyan
@@ -115,26 +160,26 @@ docker run --rm --network $network `
   -v "${surgeryPosix}:/surgery:ro" `
   mysql:8.0 sh -c "MYSQL_PWD=$rootPw mysql -h db -uroot $dbName < /surgery"
 if ($LASTEXITCODE -ne 0) { throw 'schema_migrations surgery failed' }
-docker compose exec -T db sh -c "MYSQL_PWD=$rootPw mysql -uroot $dbName -e 'SELECT COUNT(*) AS marked_applied FROM schema_migrations;' 2>/dev/null"
+docker compose --profile dev exec -T db sh -c "MYSQL_PWD=$rootPw mysql -uroot $dbName -e 'SELECT COUNT(*) AS marked_applied FROM schema_migrations;' 2>/dev/null"
 Stop-Phase '4/5 Mark the old migrations as applied (schema_migrations surgery)'
 
 # --- 5/5 run the migrations --------------------------------------------------
 Write-Host "`n== 5/5 Run the guarded 2026 bridge + legacy translation migrations ==" -ForegroundColor Cyan
 Start-Phase '5/5 Run the guarded 2026 bridge + legacy translation migrations'
-docker compose exec -T app sh -c "cd /app && RAILS_ENV=development bundle exec rake db:migrate 2>&1"
+docker compose --profile dev exec -T app sh -c "cd /app && RAILS_ENV=development bundle exec rake db:migrate 2>&1"
 if ($LASTEXITCODE -ne 0) { throw 'rake db:migrate failed' }
 Stop-Phase '5/5 Run the guarded 2026 bridge + legacy translation migrations'
 
 # --- verification ------------------------------------------------------------
 Write-Host "`n== Verification ==" -ForegroundColor Cyan
-docker compose exec -T db sh -c @"
+docker compose --profile dev exec -T db sh -c @"
 MYSQL_PWD=$rootPw mysql -uroot $dbName 2>/dev/null -e "SELECT COUNT(DISTINCT TABLE_NAME) AS tables FROM information_schema.tables WHERE table_schema = '$dbName' AND table_type = 'BASE TABLE'; SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM assignments) AS assignments, (SELECT COUNT(*) FROM answers) AS answers, (SELECT COUNT(*) FROM participants) AS participants, (SELECT COUNT(*) FROM items) AS items, (SELECT COUNT(*) FROM project_topics) AS project_topics, (SELECT COUNT(*) FROM teams_users) AS teams_users, (SELECT COUNT(*) FROM teams_participants) AS teams_participants\G"
 "@
 
 # The reference dump can fail on the legacy scratch view `view2` (its definition
 # references a column the 2026 bridge removes - see docs). PowerShell does not
 # throw on a native command's exit code, so the run continues past it.
-docker compose exec db sh -c "mysqldump -uroot -p$rootPw --no-data $dbName > /docker-entrypoint-initdb.d/rei_dev_legacy_schema_post_migration.sql.txt"
+docker compose --profile dev exec db sh -c "mysqldump -uroot -p$rootPw --no-data $dbName > /docker-entrypoint-initdb.d/rei_dev_legacy_schema_post_migration.sql.txt"
 
 Write-Host "`n== Phase timing summary =="
 $total = 0.0
@@ -145,6 +190,6 @@ Write-Host '  import + surgery + migrations is the maintenance-window lower boun
 Write-Host @"
 
 Done. Next steps:
-  - Boot the app:         docker compose up -d app
-  - No-seed smoke test:   docker compose exec app sh -c "cd /app && bin/rails runner db/smoke_test_legacy.rb"
+  - Boot the app:         docker compose --profile dev up -d app
+  - No-seed smoke test:   docker compose --profile dev exec app sh -c "cd /app && bin/rails runner db/smoke_test_legacy.rb"
 "@
