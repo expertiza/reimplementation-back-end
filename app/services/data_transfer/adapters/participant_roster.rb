@@ -33,8 +33,15 @@ module DataTransfer
         @fields ||= [
           Field.build(:username, label: 'Username', aliases: %w[user_name login], required: true),
           # Name and email are only used when creating a new account; for existing users they are ignored.
-          Field.build(:name, label: 'Full name', aliases: %w[full_name], external: true),
+          Field.build(:name, label: 'Name', aliases: %w[full_name], external: true),
           Field.build(:email, label: 'Email', external: true),
+          # Read-only context columns, in the same order as the participants table. They are
+          # exported for reference; on import they are accepted and ignored.
+          Field.build(:role, label: 'Role', external: true),
+          Field.build(:parent, label: 'Parent', external: true),
+          Field.build(:email_on_review, label: 'Email on review', external: true),
+          Field.build(:email_on_submission, label: 'Email on submission', external: true),
+          Field.build(:institution, label: 'Institution', external: true),
           Field.build(:handle, label: 'Handle'),
           *PERMISSIONS.map { |p| Field.build(p, label: p.humanize) }
         ]
@@ -83,7 +90,7 @@ module DataTransfer
       end
 
       def export_scope
-        participant_class.where(parent_id: @parent.id).includes(:user).order(:id)
+        participant_class.where(parent_id: @parent.id).includes(user: %i[role parent institution]).order(:id)
       end
 
       def export_value(participant, key)
@@ -91,6 +98,11 @@ module DataTransfer
         when 'username' then participant.user.username
         when 'name' then participant.user.name
         when 'email' then participant.user.email
+        when 'role' then participant.user.role&.name
+        when 'parent' then participant.user.parent&.name
+        when 'email_on_review' then participant.user.email_on_review
+        when 'email_on_submission' then participant.user.email_on_submission
+        when 'institution' then participant.user.institution&.name
         else participant.public_send(key)
         end
       end
