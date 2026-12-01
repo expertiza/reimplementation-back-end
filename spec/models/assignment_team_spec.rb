@@ -174,6 +174,13 @@ RSpec.describe AssignmentTeam, type: :model do
       expect(assignment_team.has_submissions?).to be true
     end
 
+    it 'does not scan the upload folder when the team has hyperlinks' do
+      assignment_team.update!(submitted_hyperlinks: YAML.dump(['https://example.com']))
+      expect(assignment_team).not_to receive(:submitted_files)
+
+      expect(assignment_team.has_submissions?).to be true
+    end
+
     it 'is false when the team has neither files nor hyperlinks' do
       allow(assignment_team).to receive(:submitted_files).and_return([])
 

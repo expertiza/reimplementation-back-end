@@ -120,7 +120,7 @@ class AssignmentTeam < Team
 
   # Whether the team has submitted work or not
   def has_submissions?
-    submitted_files.any? || submitted_hyperlinks.present?
+    submitted_hyperlinks.present? || submitted_files.any?
   end
 
   # Computes the weighted average peer review grade for this team across all reviewers.
