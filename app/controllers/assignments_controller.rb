@@ -63,6 +63,7 @@ class AssignmentsController < ApplicationController
                                  current_user.id
                                end
     if assignment.save
+      enroll_course_participants(assignment) if import_course_participants?
       render json: assignment, status: :created
     else
       render json: assignment.errors, status: :unprocessable_entity
@@ -323,6 +324,19 @@ class AssignmentsController < ApplicationController
   private
 
   # Only allow a list of trusted parameters through.
+  def import_course_participants?
+    ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
+  end
+
+  # Enrol everyone in the assignment's course as an AssignmentParticipant (existing ones are left alone).
+  def enroll_course_participants(assignment)
+    return if assignment.course_id.blank?
+
+    CourseParticipant.where(parent_id: assignment.course_id).includes(:user).find_each do |cp|
+      AssignmentParticipant.enroll(parent_id: assignment.id, user: cp.user) if cp.user
+    end
+  end
+
   def assignment_params
     params.require(:assignment).permit(
       # Identity
