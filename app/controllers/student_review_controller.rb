@@ -1,4 +1,6 @@
 class StudentReviewController < ApplicationController
+  include SubmittedContentHelper
+
   before_action :set_assignment_and_participant
 
   def action_allowed?
@@ -58,6 +60,38 @@ class StudentReviewController < ApplicationController
       questionnaire: serialize_questionnaire(@assignment),
       response: serialize_response(latest_response)
     }
+  end
+
+  # List folder contents of the reviewee team's uploads, plus its hyperlinks, so the reviewer can see
+  # the work under review.
+  # GET /assignments/:assignment_id/student_review/:mapping_id/list_files
+  def list_files
+    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
+    unless mapping
+      return render json: { error: 'No review found with that ID for this assignment.' },
+                    status: :not_found
+    end
+    unless reviewer_for?(mapping)
+      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
+    end
+
+    team = mapping.reviewee
+    folder_path = clean_folder(params.dig(:folder, :name) || '/')
+
+    full_path = team_folder_path(team, folder_path)
+
+    # Nothing has been uploaded to this folder yet
+    unless full_path && File.exist?(full_path)
+      return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
+                    status: :ok
+    end
+
+    # Verify that the full_path points to a directory, not a file
+    unless File.directory?(full_path)
+      return render json: { error: 'The specified path is not a directory.' }, status: :bad_request
+    end
+
+    render json: { current_folder: folder_path, **folder_entries(full_path), hyperlinks: team.hyperlinks }, status: :ok
   end
 
   private
