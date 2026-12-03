@@ -290,6 +290,9 @@ module SubmittedContentHelper
 
   # Creates a new folder in the participant's directory
   def create_new_folder
+    # list_files no longer assigns the team's directory number, so make sure it exists here
+    @participant.team.set_team_directory_num
+
     # Build the full path for the new folder
     location = File.join(@participant.team.path.to_s, params[:faction][:create])
 

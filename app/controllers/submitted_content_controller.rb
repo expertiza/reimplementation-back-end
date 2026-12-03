@@ -242,23 +242,28 @@ class SubmittedContentController < ApplicationController
   # GET /submitted_content/list_files
   # Lists all files and directories in the participant's submission folder
   def list_files
-    # Get the team and ensure it has a directory
     team = participant_team
-    team.set_team_directory_num
 
     # Get the folder path from params, default to root
     folder_param = params.dig(:folder, :name) || params[:folder] || '/'
     folder_path = clean_folder(folder_param)
 
+    # Listing is read-only: the directory number and folder are created by submit_file and
+    # folder_action. Without a directory number, team.path is the assignment folder, so
+    # there is nothing of this team's to list yet.
+    if team.directory_num.nil?
+      return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
+                    status: :ok
+    end
+
     # Build the full directory path
     base_path = team.path.to_s
     full_path = folder_path == '/' ? base_path : File.join(base_path, folder_path)
 
-    # Check if directory exists; create it if it doesn't
+    # Nothing has been uploaded to this folder yet
     unless File.exist?(full_path)
-      # Create the directory and any necessary parent directories
-      FileUtils.mkdir_p(full_path)
-      return render json: { files: [], folders: [], hyperlinks: team.hyperlinks }, status: :ok
+      return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
+                    status: :ok
     end
 
     # Verify that the full_path points to a directory, not a file
