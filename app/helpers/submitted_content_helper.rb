@@ -281,6 +281,41 @@ module SubmittedContentHelper
     folder == '/' ? base_path : File.join(base_path, folder)
   end
 
+  # Collects the files and folders directly inside an existing directory, sorted by name.
+  def folder_entries(full_path)
+    files = []
+    folders = []
+
+    # Iterate through directory entries using Ruby's built-in Dir class
+    Dir.entries(full_path).each do |entry|
+      # Skip current and parent directory references
+      next if %w[. ..].include?(entry)
+
+      entry_path = File.join(full_path, entry)
+
+      if File.directory?(entry_path)
+        folders << { name: entry, modified_at: File.mtime(entry_path) }
+      else
+        files << {
+          name: entry,
+          size: File.size(entry_path),
+          type: File.extname(entry).delete('.'),
+          modified_at: File.mtime(entry_path)
+        }
+      end
+    end
+
+    { files: files.sort_by { |f| f[:name] }, folders: folders.sort_by { |f| f[:name] } }
+  end
+
+  # Full path of a folder inside a team's upload directory, or nil if the team has no directory number yet
+  # (team.path would then be the assignment folder, which holds every team's uploads)
+  def team_folder_path(team, folder)
+    return nil if team.directory_num.nil?
+
+    folder == '/' ? team.path.to_s : File.join(team.path.to_s, folder)
+  end
+
   # True if the path points to a file or folder inside the base directory.
   # The base directory itself is not inside itself, so an exact match is false.
   def path_within?(path, base)
@@ -290,7 +325,6 @@ module SubmittedContentHelper
 
   # Creates a new folder in the participant's directory
   def create_new_folder
-    # list_files no longer assigns the team's directory number, so make sure it exists here
     @participant.team.set_team_directory_num
 
     # Build the full path for the new folder

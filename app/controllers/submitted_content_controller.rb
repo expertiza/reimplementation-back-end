@@ -248,64 +248,20 @@ class SubmittedContentController < ApplicationController
     folder_param = params.dig(:folder, :name) || params[:folder] || '/'
     folder_path = clean_folder(folder_param)
 
-    # Listing is read-only: the directory number and folder are created by submit_file and
-    # folder_action. Without a directory number, team.path is the assignment folder, so
-    # there is nothing of this team's to list yet.
-    if team.directory_num.nil?
-      return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
-                    status: :ok
-    end
-
-    # Build the full directory path
-    base_path = team.path.to_s
-    full_path = folder_path == '/' ? base_path : File.join(base_path, folder_path)
+    # Listing is read-only: the directory number and folders are created by submit_file and folder_action
+    full_path = team_folder_path(team, folder_path)
 
     # Nothing has been uploaded to this folder yet
-    unless File.exist?(full_path)
+    unless full_path && File.exist?(full_path)
       return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
                     status: :ok
     end
 
     # Verify that the full_path points to a directory, not a file
-    unless File.directory?(full_path)
-      return render_error('The specified path is not a directory.', :bad_request)
-    end
-
-    # Collect files and folders from the full_path directory
-    files = []
-    folders = []
-
-    # Iterate through directory entries using Ruby's built-in Dir class
-    Dir.entries(full_path).each do |entry|
-      # Skip current and parent directory references
-      next if entry == '.' || entry == '..'
-
-      entry_path = File.join(full_path, entry)
-
-      if File.directory?(entry_path)
-        # It's a folder
-        folders << {
-          name: entry,
-          modified_at: File.mtime(entry_path)
-        }
-      else
-        # It's a file
-        files << {
-          name: entry,
-          size: File.size(entry_path),
-          type: File.extname(entry).delete('.'),
-          modified_at: File.mtime(entry_path)
-        }
-      end
-    end
+    return render_error('The specified path is not a directory.', :bad_request) unless File.directory?(full_path)
 
     # Return the file listing with hyperlinks
-    render json: {
-      current_folder: folder_path,
-      files: files.sort_by { |f| f[:name] },
-      folders: folders.sort_by { |f| f[:name] },
-      hyperlinks: team.hyperlinks
-    }, status: :ok
+    render json: { current_folder: folder_path, **folder_entries(full_path), hyperlinks: team.hyperlinks }, status: :ok
   rescue StandardError => e
     # Handle any errors during file listing
     render_error("Failed to list directory contents: #{e.message}. Please try again.", :internal_server_error)
