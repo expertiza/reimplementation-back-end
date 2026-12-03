@@ -129,4 +129,62 @@ RSpec.describe AssignmentTeam, type: :model do
       expect(result[:error]).to eq("#{unenrolled_user.username} is not a participant in this assignment")
     end
   end
+  describe '#submitted_files' do
+    # Point the team's directory at a temp folder instead of pg_data
+    around do |example|
+      Dir.mktmpdir do |dir|
+        @team_dir = dir
+        example.run
+      end
+    end
+
+    before { allow(assignment_team).to receive(:path).and_return(@team_dir) }
+
+    it 'returns no files when the team has no directory number' do
+      assignment_team.update!(directory_num: nil)
+      File.write(File.join(@team_dir, 'report.pdf'), 'data')
+
+      expect(assignment_team.submitted_files).to eq([])
+    end
+
+    it 'returns no files when the directory only has empty folders' do
+      assignment_team.update!(directory_num: 0)
+      FileUtils.mkdir_p(File.join(@team_dir, 'drafts'))
+
+      expect(assignment_team.submitted_files).to eq([])
+    end
+
+    it 'returns uploaded files, including ones in subfolders' do
+      assignment_team.update!(directory_num: 0)
+      FileUtils.mkdir_p(File.join(@team_dir, 'drafts'))
+      File.write(File.join(@team_dir, 'report.pdf'), 'data')
+      File.write(File.join(@team_dir, 'drafts', 'v1.txt'), 'data')
+
+      expect(assignment_team.submitted_files).to contain_exactly(
+        File.join(@team_dir, 'report.pdf'),
+        File.join(@team_dir, 'drafts', 'v1.txt')
+      )
+    end
+  end
+
+  describe '#has_submissions?' do
+    it 'is true when the team uploaded files but submitted no hyperlinks' do
+      allow(assignment_team).to receive(:submitted_files).and_return(['/some/file.pdf'])
+
+      expect(assignment_team.has_submissions?).to be true
+    end
+
+    it 'does not scan the upload folder when the team has hyperlinks' do
+      assignment_team.update!(submitted_hyperlinks: YAML.dump(['https://example.com']))
+      expect(assignment_team).not_to receive(:submitted_files)
+
+      expect(assignment_team.has_submissions?).to be true
+    end
+
+    it 'is false when the team has neither files nor hyperlinks' do
+      allow(assignment_team).to receive(:submitted_files).and_return([])
+
+      expect(assignment_team.has_submissions?).to be false
+    end
+  end
 end 
