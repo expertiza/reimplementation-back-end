@@ -18,6 +18,18 @@ class Course < ApplicationRecord
     Rails.root + '/' + Institution.find(institution_id).name.gsub(" ", "") + '/' + User.find(instructor_id).name.gsub(" ", "") + '/' + directory_path + '/'
   end
 
+  # Enroll a user (or user id) in the course as a CourseParticipant.
+  # Raises if the user does not exist or is already enrolled.
+  def add_participant(user_or_id)
+    user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
+    raise 'The user account does not exist' if user.nil?
+
+    participant, created = CourseParticipant.enroll(parent_id: id, user: user)
+    raise "The user #{user.username} is already a participant." unless created
+
+    participant
+  end
+
   # Add a Teaching Assistant to the course
   def add_ta(user)
     if user.nil?

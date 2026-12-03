@@ -134,26 +134,14 @@ class Assignment < ApplicationRecord
   # The participant's handle is set, and the newly created participant is returned.
   # Raises an error if the user does not exist or if the user is already a participant.
   # Returns the newly created AssignmentParticipant.
-  def add_participant(user_id)
-    # Find the User with the provided user_id
-    user = User.find_by(id: user_id)
-    # Check if the user exists
+  def add_participant(user_or_id)
+    user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
     raise 'The user account does not exist' if user.nil?
 
-    # Check if the user is already a participant in the assignment
-    participant = AssignmentParticipant.find_by(parent_id: id, user_id: user.id)
-    if participant
-      # Raises error if the user is already a participant
-      raise "The user #{user.username} is already a participant."
-    end
+    participant, created = AssignmentParticipant.enroll(parent_id: id, user: user)
+    raise "The user #{user.username} is already a participant." unless created
 
-    # Create a new AssignmentParticipant associated with the assignment and user
-    new_part = AssignmentParticipant.create(parent_id: id,
-                                            user_id: user.id)
-    # Set the participant's handle
-    new_part.set_handle
-    # Return the newly created AssignmentParticipant
-    new_part
+    participant
   end
 
   # Remove a participant from the assignment based on the provided user_id.

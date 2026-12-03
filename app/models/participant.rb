@@ -13,6 +13,30 @@ class Participant < ApplicationRecord
   validates :parent_id, presence: true
   validates :type, presence: true, inclusion: { in: %w[AssignmentParticipant CourseParticipant], message: "must be either 'AssignmentParticipant' or 'CourseParticipant'" }
 
+  # Enrolls +user+ in the assignment/course identified by +parent_id+.
+  # Must be called on a concrete subclass (AssignmentParticipant / CourseParticipant).
+  # Idempotent: returns [participant, created] where +created+ is false when the
+  # user was already enrolled. Raises ActiveRecord::RecordInvalid on invalid data.
+  def self.enroll(parent_id:, user:)
+    raise NotImplementedError, 'call enroll on AssignmentParticipant or CourseParticipant' if self == Participant
+
+    existing = find_by(parent_id: parent_id, user_id: user.id)
+    return [existing, false] if existing
+
+    participant = create!(parent_id: parent_id, user_id: user.id,
+                          handle: default_handle(parent_id, user))
+    [participant, true]
+  end
+
+  # The user's preferred handle if set and unused within this assignment/course,
+  # otherwise their username.
+  def self.default_handle(parent_id, user)
+    desired = user.handle.to_s.strip
+    return user.username if desired.empty? || exists?(parent_id: parent_id, handle: desired)
+
+    desired
+  end
+
   def retract_sent_invitations
     # do nothing. Invitations are only sent by AssignmentParticipants only.
   end

@@ -39,14 +39,8 @@ class AssignmentParticipant < Participant
   end
 
   def set_handle
-    self.handle = if user.handle.nil? || (user.handle == '')
-                    user.username
-                  elsif Participant.exists?(assignment_id: assignment.id, handle: user.handle)
-                    user.username
-                  else
-                    user.handle
-                  end
-    self.save
+    self.handle = self.class.default_handle(parent_id, user)
+    save
   end
 
   def retract_sent_invitations
