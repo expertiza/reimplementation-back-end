@@ -316,6 +316,17 @@ module SubmittedContentHelper
     folder == '/' ? team.path.to_s : File.join(team.path.to_s, folder)
   end
 
+  # Full path of a file in one folder of a team's uploads, or nil if there is no such file there.
+  # The file name is not trusted: anything that resolves outside the team's directory
+  # is treated as missing.
+  def team_file_path(team, folder, file_name)
+    folder_path = team_folder_path(team, folder)
+    return nil unless folder_path
+
+    path = File.join(folder_path, file_name)
+    path_within?(path, team.path.to_s) && File.file?(path) ? path : nil
+  end
+
   # True if the path points to a file or folder inside the base directory.
   # The base directory itself is not inside itself, so an exact match is false.
   def path_within?(path, base)

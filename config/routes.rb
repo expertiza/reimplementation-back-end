@@ -117,6 +117,7 @@ Rails.application.routes.draw do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
         get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
         get 'student_review/:mapping_id/list_files', to: 'student_review#list_files', as: :student_review_list_files
+        get 'student_review/:mapping_id/download', to: 'student_review#download', as: :student_review_download
       end
 
       resources :signed_up_teams do

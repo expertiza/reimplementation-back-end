@@ -94,6 +94,30 @@ class StudentReviewController < ApplicationController
     render json: { current_folder: folder_path, **folder_entries(full_path), hyperlinks: team.hyperlinks }, status: :ok
   end
 
+  # Download one of the reviewee team's uploaded files.
+  # GET /assignments/:assignment_id/student_review/:mapping_id/download
+  def download
+    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
+    unless mapping
+      return render json: { error: 'No review found with that ID for this assignment.' },
+                    status: :not_found
+    end
+    unless reviewer_for?(mapping)
+      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
+    end
+
+    folder_name = params.dig(:current_folder, :name)
+    file_name = params[:download]
+    return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
+    return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
+
+    path = team_file_path(mapping.reviewee, clean_folder(folder_name), file_name)
+    return render json: { error: "File '#{file_name}' does not exist." }, status: :not_found unless path
+
+    # send_file returns immediately, do NOT render after this line
+    send_file(path, disposition: 'inline')
+  end
+
   private
 
   # Returns true if the current participant is the reviewer for this mapping,
