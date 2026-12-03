@@ -8,7 +8,7 @@ module DataTransfer
   #
   #   on_error: :abort (default) - any invalid row rolls back the whole batch
   #             :skip            - invalid rows are reported, valid rows are kept
-  #   dry_run:  true             - validate everything, then roll back
+  #   validate_only:  true             - validate everything, then roll back
   #   use_headers: false         - the file has no header row; +ordered_fields+ names
   #                                the field for each column (blank = ignore column)
   #   dup_action:                - one of adapter.available_duplicate_actions
@@ -16,18 +16,18 @@ module DataTransfer
     MAX_BYTES = 2 * 1024 * 1024
     MAX_ROWS = 5_000
 
-    Result = Struct.new(:committed, :dry_run, :created, :updated, :skipped, :users_created, :errors, :ignored_columns,
+    Result = Struct.new(:committed, :validate_only, :created, :updated, :skipped, :users_created, :errors, :ignored_columns,
                         keyword_init: true) do
       def to_h
         super.merge(error_count: errors.size)
       end
     end
 
-    def initialize(adapter:, io:, dry_run: false, on_error: :abort, use_headers: true, ordered_fields: nil,
+    def initialize(adapter:, io:, validate_only: false, on_error: :abort, use_headers: true, ordered_fields: nil,
                    dup_action: nil)
       @adapter = adapter
       @io = io
-      @dry_run = dry_run
+      @validate_only = validate_only
       @on_error = on_error.to_sym
       @use_headers = use_headers
       @ordered_fields = ordered_fields
@@ -62,14 +62,14 @@ module DataTransfer
           updated += 1 if outcome == :updated
           skipped += 1 if outcome == :skipped
         end
-        raise ActiveRecord::Rollback if @dry_run || (@on_error == :abort && errors.any?)
+        raise ActiveRecord::Rollback if @validate_only || (@on_error == :abort && errors.any?)
       end
 
       aborted = @on_error == :abort && errors.any?
       users_created = @adapter.respond_to?(:users_created) ? @adapter.users_created : 0
-      Result.new(committed: !@dry_run && !aborted, dry_run: @dry_run, created: aborted && !@dry_run ? 0 : created,
-                 updated: aborted && !@dry_run ? 0 : updated, skipped: skipped,
-                 users_created: aborted && !@dry_run ? 0 : users_created, errors: errors, ignored_columns: ignored)
+      Result.new(committed: !@validate_only && !aborted, validate_only: @validate_only, created: aborted && !@validate_only ? 0 : created,
+                 updated: aborted && !@validate_only ? 0 : updated, skipped: skipped,
+                 users_created: aborted && !@validate_only ? 0 : users_created, errors: errors, ignored_columns: ignored)
     end
 
     private
@@ -85,7 +85,7 @@ module DataTransfer
     end
 
     def failure(ignored, errors)
-      Result.new(committed: false, dry_run: @dry_run, created: 0, updated: 0, skipped: 0, users_created: 0,
+      Result.new(committed: false, validate_only: @validate_only, created: 0, updated: 0, skipped: 0, users_created: 0,
                  errors: errors, ignored_columns: ignored)
     end
 

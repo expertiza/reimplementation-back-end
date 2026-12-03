@@ -52,10 +52,10 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       expect(AssignmentParticipant.where(parent_id: assignment.id).count).to eq(1)
     end
 
-    it 'validates without writing during a dry run' do
-      result = import("username\nalice\nnobody\n", dry_run: true)
+    it 'validates without writing during a validation-only run' do
+      result = import("username\nalice\nnobody\n", validate_only: true)
 
-      expect(result).to have_attributes(committed: false, dry_run: true, created: 1)
+      expect(result).to have_attributes(committed: false, validate_only: true, created: 1)
       expect(result.errors.size).to eq(1)
       expect(AssignmentParticipant.where(parent_id: assignment.id)).to be_empty
     end
@@ -205,10 +205,10 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
-    it 'creates nothing on a dry run' do
-      result = import(csv, dry_run: true)
+    it 'creates nothing on a validation-only run' do
+      result = import(csv, validate_only: true)
 
-      expect(result).to have_attributes(dry_run: true, users_created: 1, committed: false)
+      expect(result).to have_attributes(validate_only: true, users_created: 1, committed: false)
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 

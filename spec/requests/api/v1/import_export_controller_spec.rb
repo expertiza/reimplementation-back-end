@@ -128,11 +128,11 @@ create_missing_users: 'true')
           expect(enrolled).to be_empty
         end
 
-        it 'supports dry_run' do
-          post_import(owner, "username\nalice\n", dry_run: 'true')
+        it 'supports validate_only' do
+          post_import(owner, "username\nalice\n", validate_only: 'true')
 
           expect(response).to have_http_status(:ok)
-          expect(json).to include('dry_run' => true, 'committed' => false)
+          expect(json).to include('validate_only' => true, 'committed' => false)
           expect(enrolled).to be_empty
         end
 

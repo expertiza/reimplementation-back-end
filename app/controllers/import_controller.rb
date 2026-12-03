@@ -12,7 +12,7 @@ class ImportController < ApplicationController
 
   # POST /import/:class (multipart)
   #   csv_file, use_headers (default true), ordered_fields (JSON, when no headers),
-  #   dup_action, dry_run, on_error (abort|skip), plus assignment_id / course_id
+  #   dup_action, validate_only, on_error (abort|skip), plus assignment_id / course_id
   def import
     adapter = resolve_adapter(scoped: true) or return
     file = params[:csv_file]
@@ -32,13 +32,13 @@ class ImportController < ApplicationController
 
     result = DataTransfer::Importer.new(
       adapter: adapter, io: file,
-      dry_run: bool_param(:dry_run, default: false),
+      validate_only: bool_param(:validate_only, default: false),
       on_error: params[:on_error].presence || :abort,
       use_headers: bool_param(:use_headers, default: true),
       ordered_fields: parse_ordered_fields,
       dup_action: params[:dup_action]
     ).call
-    failed = result.errors.any? && !result.dry_run
+    failed = result.errors.any? && !result.validate_only
     render json: result.to_h.merge(message: message_for(result)), status: failed ? :unprocessable_entity : :ok
   rescue DataTransfer::FileError, ArgumentError => e
     render_error(e.message)
@@ -53,12 +53,12 @@ class ImportController < ApplicationController
   def message_for(result)
     counts = "#{result.created} created, #{result.updated} updated, #{result.skipped} skipped"
     counts += ", #{result.users_created} new user accounts" if result.users_created.positive?
-    return "Dry run: #{counts}." if result.dry_run && result.errors.empty?
+    return "Check only (nothing saved): #{counts}." if result.validate_only && result.errors.empty?
 
     if result.errors.any?
       details = result.errors.first(5).map { |e| [e[:row] && "row #{e[:row]}", e[:message]].compact.join(': ') }
       more = result.errors.size > 5 ? " (and #{result.errors.size - 5} more)" : ''
-      prefix = result.dry_run ? 'Dry run found problems' : 'Import failed, nothing was saved'
+      prefix = result.validate_only ? 'Check found problems' : 'Import failed, nothing was saved'
       return "#{prefix}. #{details.join('; ')}#{more}"
     end
 
