@@ -94,7 +94,9 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
 
     it 'raises FileError for malformed CSV, oversized files and bad encoding' do
       expect { import("username\n\"unterminated\n") }.to raise_error(DataTransfer::FileError, /Malformed/)
-      expect { import('a' * (DataTransfer::Importer::MAX_BYTES + 1)) }.to raise_error(DataTransfer::FileError, /too large/)
+      expect do
+        import('a' * (DataTransfer::Importer::MAX_BYTES + 1))
+      end.to raise_error(DataTransfer::FileError, /too large/)
       expect { import("username\n\xFF\n".b) }.to raise_error(DataTransfer::FileError, /UTF-8/)
     end
 
@@ -104,7 +106,8 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'maps columns by ordered_fields when the file has no header row' do
-      result = import("alice,ali,false\nbob,,true\n", use_headers: false, ordered_fields: ['username', 'handle', 'can_submit'])
+      result = import("alice,ali,false\nbob,,true\n", use_headers: false,
+                                                      ordered_fields: ['username', 'handle', 'can_submit'])
 
       expect(result).to have_attributes(created: 2, errors: [])
       expect(AssignmentParticipant.find_by(user_id: alice.id)).to have_attributes(handle: 'ali', can_submit: false)
@@ -116,8 +119,12 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'ignores blank ordered_fields entries and rejects unknown or repeated ones' do
-      expect(import("alice,junk\n", use_headers: false, ordered_fields: ['username', ''])).to have_attributes(created: 1)
-      expect { import("alice\n", use_headers: false, ordered_fields: ['nope']) }.to raise_error(DataTransfer::FileError, /Unknown field/)
+      expect(import("alice,junk\n", use_headers: false,
+                                    ordered_fields: ['username', ''])).to have_attributes(created: 1)
+      expect do
+        import("alice\n", use_headers: false,
+                          ordered_fields: ['nope'])
+      end.to raise_error(DataTransfer::FileError, /Unknown field/)
       expect { import("alice,bob\n", use_headers: false, ordered_fields: %w[username username]) }
         .to raise_error(DataTransfer::FileError, /more than one/)
       expect { import("alice\n", use_headers: false) }.to raise_error(ArgumentError, /ordered_fields/)
@@ -136,7 +143,9 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'rejects an unknown dup_action' do
-      expect { import("username\nalice\n", dup_action: 'DeleteEverything') }.to raise_error(ArgumentError, /duplicate action/)
+      expect do
+        import("username\nalice\n", dup_action: 'DeleteEverything')
+      end.to raise_error(ArgumentError, /duplicate action/)
     end
 
     it 'rejects an invalid on_error value' do
@@ -216,11 +225,13 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       expect(adapter.import_metadata).to eq(
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
-        external_fields: %w[name email],
+        external_fields: %w[name email role parent email_on_review email_on_submission institution],
         available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction],
         supports_user_creation: true
       )
-      expect(adapter.export_metadata).to include(mandatory_fields: ['username'], external_fields: %w[name email])
+      expect(adapter.export_metadata).to include(mandatory_fields: ['username'],
+                                                 external_fields: %w[name email role parent email_on_review
+                                                                     email_on_submission institution])
     end
   end
 
@@ -230,7 +241,9 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     it 'exports all exportable fields by default' do
       rows = CSV.parse(described_class.new(adapter: adapter).to_csv, headers: true)
 
-      expect(rows.headers).to eq(%w[username name email handle can_submit can_review can_take_quiz can_mentor])
+      expected = %w[username name email role parent email_on_review email_on_submission institution
+                    handle can_submit can_review can_take_quiz can_mentor]
+      expect(rows.headers).to eq(expected)
       expect(rows.map { |r| r['username'] }).to eq(%w[alice bob])
     end
 

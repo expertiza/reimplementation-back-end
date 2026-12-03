@@ -36,7 +36,8 @@ module DataTransfer
         type = attrs['questionnaire_type'].to_s.delete(' ')
         type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
         unless Questionnaire::QUESTIONNAIRE_TYPES.include?(type)
-          raise RowError.new("must be one of #{Questionnaire::QUESTIONNAIRE_TYPES.join(', ')}", field: 'questionnaire_type')
+          raise RowError.new("must be one of #{Questionnaire::QUESTIONNAIRE_TYPES.join(', ')}",
+                             field: 'questionnaire_type')
         end
 
         record = type.constantize.new({ min_item_score: 0, max_item_score: 5 }.merge(values)

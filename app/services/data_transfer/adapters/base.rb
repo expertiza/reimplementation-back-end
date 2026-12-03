@@ -117,6 +117,7 @@ module DataTransfer
 
         owner = User.find_by(username: username)
         raise RowError.new("unknown instructor '#{username}'", field: 'instructor') unless owner
+
         ids = visible_owner_ids
         if ids && !ids.include?(owner.id)
           raise RowError.new("you cannot import on behalf of '#{username}'", field: 'instructor')
@@ -136,7 +137,7 @@ module DataTransfer
       def save_or_row_error!(record)
         record.save!
       rescue ActiveRecord::RecordInvalid => e
-        raise RowError.new(e.record.errors.full_messages.to_sentence)
+        raise RowError, e.record.errors.full_messages.to_sentence
       end
 
       def field_groups(list)

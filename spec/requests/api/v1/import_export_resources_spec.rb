@@ -67,7 +67,8 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
 
   describe 'User' do
     it 'creates users under the importer with a lower role and round-trips through export' do
-      import('User', "username,name,email,role\nnew1,New One,new1@x.com,Student\nnew2,New Two,new2@x.com,Teaching Assistant\n")
+      import('User',
+"username,name,email,role\nnew1,New One,new1@x.com,Student\nnew2,New Two,new2@x.com,Teaching Assistant\n")
       expect(response).to have_http_status(:ok), response.body
       expect(User.find_by(username: 'new1')).to have_attributes(parent_id: owner.id, institution_id: institution.id)
       expect(User.find_by(username: 'new2').role.name).to eq('Teaching Assistant')
@@ -116,7 +117,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       import('Assignment', "name,max_team_size,has_teams,private\nHW1,3,yes,false\nHW2,,,\n", course_id: cs517.id)
       expect(response).to have_http_status(:ok), response.body
       expect(Assignment.find_by(name: 'HW1')).to have_attributes(instructor_id: owner.id, course_id: cs517.id,
-                                                                  max_team_size: 3, has_teams: true)
+                                                                 max_team_size: 3, has_teams: true)
 
       rows = export('Assignment', course_id: cs517.id).map(&:to_h)
       expect(rows.map { |r| r['name'] }).to match_array(%w[HW1 HW2])
@@ -154,13 +155,13 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(q.questionnaire_type).to eq('ReviewQuestionnaire')
       expect(q.instructor_id).to eq(owner.id)
 
-      import('Item', "seq,txt,item_type,weight,break_before\n1,Is it clear?,Criterion,2,false\n2,Comments,Text area,,true\n",
-             questionnaire_id: q.id)
+      csv = "seq,txt,item_type,weight,break_before\n1,Is it clear?,Criterion,2,false\n2,Comments,Text area,,true\n"
+      import('Item', csv, questionnaire_id: q.id)
       expect(response).to have_http_status(:ok), response.body
       expect(q.items.reload.map(&:txt)).to eq(['Is it clear?', 'Comments'])
 
       import('Item', "seq,txt,item_type\n1,Reworded,Criterion\n", questionnaire_id: q.id,
-                                                                   dup_action: 'UpdateExistingRecordAction')
+                                                                  dup_action: 'UpdateExistingRecordAction')
       expect(json).to include('updated' => 1, 'created' => 0)
       expect(q.items.reload.first.txt).to eq('Reworded')
 

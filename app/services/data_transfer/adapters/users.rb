@@ -75,7 +75,9 @@ module DataTransfer
 
         changes = coerce(attrs, strings: %w[name email], booleans: FLAGS)
         changes[:password] = attrs['password'] if attrs['password'].present?
-        changes[:role] = resolve_role(attrs['role'], default: nil) if attrs['role'].present? && user.id != current_user.id
+        if attrs['role'].present? && user.id != current_user.id
+          changes[:role] = resolve_role(attrs['role'], default: nil)
+        end
         changes[:institution_id] = resolve_institution(attrs['institution']) if attrs['institution'].present?
         user.assign_attributes(changes)
         return :skipped unless user.changed? || changes.key?(:password)
@@ -88,6 +90,7 @@ module DataTransfer
         name = default if name.blank?
         role = @roles[name.to_s.downcase]
         raise RowError.new("unknown role '#{name}'", field: 'role') unless role
+
         allowed = current_user.role.all_privileges_of?(role) && (role != current_user.role || super_admin?)
         raise RowError.new("you cannot assign the role '#{role.name}'", field: 'role') unless allowed
 

@@ -37,7 +37,8 @@ module DataTransfer
           return :updated
         end
 
-        save_or_row_error!(Assignment.new(values.merge(name: name, course_id: scope.id, instructor_id: scope.instructor_id)))
+        save_or_row_error!(Assignment.new(values.merge(name: name, course_id: scope.id,
+                                                       instructor_id: scope.instructor_id)))
         :created
       end
 

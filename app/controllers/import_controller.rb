@@ -19,11 +19,11 @@ class ImportController < ApplicationController
     return render_error('csv_file is required') unless file.respond_to?(:read)
 
     if bool_param(:create_missing_users, default: false)
-      unless adapter.supports_user_creation?
-        return render_error("#{params[:class]} imports cannot create users")
-      end
+      return render_error("#{params[:class]} imports cannot create users") unless adapter.supports_user_creation?
+
       unless current_user_has_instructor_privileges?
-        return render json: { error: 'Only instructors can create user accounts', message: 'Only instructors can create user accounts' },
+        msg = 'Only instructors can create user accounts'
+        return render json: { error: msg, message: msg },
                       status: :forbidden
       end
 

@@ -46,7 +46,10 @@ module DataTransfer
 
         values[:directory_path] ||= name.parameterize(separator: '_')
         values[:institution_id] ||= owner.institution_id
-        raise RowError.new("is required (#{owner.username} has none)", field: 'institution') unless values[:institution_id]
+        unless values[:institution_id]
+          raise RowError.new("is required (#{owner.username} has none)",
+                           field: 'institution')
+        end
 
         save_or_row_error!(Course.new(values.merge(name: name, instructor_id: owner.id)))
         :created

@@ -28,11 +28,11 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
 
   # Both roster types go through the same endpoints, so run the same expectations.
   [
-    ['AssignmentParticipant', :assignment_id, ->(ex) { ex.assignment }, AssignmentParticipant],
-    ['CourseParticipant', :course_id, ->(ex) { ex.course }, CourseParticipant]
+    ['AssignmentParticipant', :assignment_id, :assignment, AssignmentParticipant],
+    ['CourseParticipant', :course_id, :course, CourseParticipant]
   ].each do |klass_name, scope_param, scope_fn, model|
     describe klass_name do
-      let(:scope) { scope_fn.call(self) }
+      let(:scope) { public_send(scope_fn) }
       let(:scope_params) { { scope_param => scope.id } }
       let(:import_path) { "/import/#{klass_name}" }
       let(:export_path) { "/export/#{klass_name}" }
@@ -42,12 +42,15 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'returns the shape the modals read' do
           get import_path, headers: headers_for(owner)
           expect(response).to have_http_status(:ok)
-          expect(json).to include('mandatory_fields' => ['username'], 'external_fields' => %w[name email],
-                                  'supports_user_creation' => true)
+          expect(json).to include('mandatory_fields' => ['username'], 'supports_user_creation' => true,
+                                  'external_fields' => %w[name email role parent email_on_review
+                                                          email_on_submission institution])
           expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction UpdateExistingRecordAction])
 
           get export_path, headers: headers_for(owner)
-          expect(json).to include('mandatory_fields' => ['username'], 'external_fields' => %w[name email])
+          expect(json).to include('mandatory_fields' => ['username'],
+                                  'external_fields' => %w[name email role parent email_on_review email_on_submission
+                                                          institution])
         end
 
         it 'is forbidden to students' do
@@ -79,7 +82,8 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'only lets instructors create accounts' do
           TaMapping.create!(user_id: ta.id, course_id: course.id)
           scope.update!(course_id: course.id) if scope.is_a?(Assignment) # TA manages it via the course
-          post_import(ta, "username,name,email\nbrandnew,Brand New,brandnew@example.com\n", create_missing_users: 'true')
+          post_import(ta, "username,name,email\nbrandnew,Brand New,brandnew@example.com\n",
+create_missing_users: 'true')
 
           expect(response).to have_http_status(:forbidden)
           expect(User.find_by(username: 'brandnew')).to be_nil
@@ -204,10 +208,18 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'round-trips: exporting then importing into a fresh scope enrolls everyone once' do
           post_export(owner)
           csv = json['file']
-          fresh = klass_name == 'CourseParticipant' ? create(:course, instructor: owner, institution: institution) : Assignment.create!(name: 'A2', instructor_id: owner.id)
+          fresh = if klass_name == 'CourseParticipant'
+                    create(:course, instructor: owner,
+                                    institution: institution)
+                  else
+                    Assignment.create!(
+                  name: 'A2', instructor_id: owner.id
+                  )
+                  end
 
           2.times do
-            post import_path, params: { csv_file: csv_upload(csv), scope_param => fresh.id }, headers: headers_for(owner)
+            post import_path, params: { csv_file: csv_upload(csv), scope_param => fresh.id },
+                              headers: headers_for(owner)
             expect(response).to have_http_status(:ok)
           end
           expect(model.where(parent_id: fresh.id).count).to eq(1)

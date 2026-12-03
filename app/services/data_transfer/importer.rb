@@ -36,14 +36,19 @@ module DataTransfer
       unless adapter.available_duplicate_actions.include?(@dup_action)
         raise ArgumentError, "Unknown duplicate action '#{@dup_action}'"
       end
-      raise ArgumentError, 'ordered_fields is required when the file has no header row' if !use_headers && !ordered_fields.is_a?(Array)
+
+      return unless !use_headers && !ordered_fields.is_a?(Array)
+
+      raise ArgumentError, 'ordered_fields is required when the file has no header row'
     end
 
     def call
       headers, rows, ignored = parse
       missing = @adapter.importable_fields.select(&:required).reject { |f| headers.value?(f.key) }
       unless missing.empty?
-        return failure(ignored, missing.map { |f| { row: nil, field: f.key, message: "missing required column '#{f.key}'" } })
+        return failure(ignored, missing.map do |f|
+          { row: nil, field: f.key, message: "missing required column '#{f.key}'" }
+        end)
       end
 
       @adapter.prepare_import(rows.map(&:last))
@@ -80,7 +85,8 @@ module DataTransfer
     end
 
     def failure(ignored, errors)
-      Result.new(committed: false, dry_run: @dry_run, created: 0, updated: 0, skipped: 0, users_created: 0, errors: errors, ignored_columns: ignored)
+      Result.new(committed: false, dry_run: @dry_run, created: 0, updated: 0, skipped: 0, users_created: 0,
+                 errors: errors, ignored_columns: ignored)
     end
 
     # Returns [{column_index => field_key}, [[line_number, attrs], ...], ignored_headers]
@@ -140,7 +146,7 @@ module DataTransfer
       data.force_encoding(Encoding::UTF_8)
       raise FileError, 'File is not valid UTF-8' unless data.valid_encoding?
 
-      data.delete_prefix("﻿")
+      data.delete_prefix('﻿')
     end
   end
 end

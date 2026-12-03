@@ -935,6 +935,16 @@ Metrics/AbcSize:
     - 'app/models/team.rb'
     - 'spec/models/student_task_spec.rb'
     - 'spec/requests/api/v1/submitted_content_spec.rb'
+    - 'app/controllers/import_controller.rb'
+    - 'app/services/data_transfer/adapters/base.rb'
+    - 'app/services/data_transfer/adapters/courses.rb'
+    - 'app/services/data_transfer/adapters/items.rb'
+    - 'app/services/data_transfer/adapters/participant_roster.rb'
+    - 'app/services/data_transfer/adapters/project_topics.rb'
+    - 'app/services/data_transfer/adapters/questionnaires.rb'
+    - 'app/services/data_transfer/adapters/teams.rb'
+    - 'app/services/data_transfer/adapters/users.rb'
+    - 'app/services/data_transfer/importer.rb'
 
 # Offense count: 47
 # Configuration parameters: CountComments, Max, CountAsOne, AllowedMethods, AllowedPatterns.
@@ -1024,6 +1034,16 @@ Metrics/CyclomaticComplexity:
     - 'app/models/response_map.rb'
     - 'app/models/student_task.rb'
     - 'app/models/team.rb'
+    - 'app/controllers/concerns/data_transfer_scoping.rb'
+    - 'app/controllers/import_controller.rb'
+    - 'app/services/data_transfer/adapters/base.rb'
+    - 'app/services/data_transfer/adapters/courses.rb'
+    - 'app/services/data_transfer/adapters/items.rb'
+    - 'app/services/data_transfer/adapters/participant_roster.rb'
+    - 'app/services/data_transfer/adapters/questionnaires.rb'
+    - 'app/services/data_transfer/adapters/teams.rb'
+    - 'app/services/data_transfer/adapters/users.rb'
+    - 'app/services/data_transfer/importer.rb'
 
 # Offense count: 27
 # Configuration parameters: CountComments, Max, CountAsOne, AllowedMethods, AllowedPatterns.
@@ -1049,6 +1069,13 @@ Metrics/MethodLength:
     - 'app/models/text_field.rb'
     - 'app/models/text_response.rb'
     - 'spec/support/roles_helper.rb'
+    - 'app/controllers/import_controller.rb'
+    - 'app/controllers/participants_controller.rb'
+    - 'app/services/data_transfer/adapters/courses.rb'
+    - 'app/services/data_transfer/adapters/items.rb'
+    - 'app/services/data_transfer/adapters/participant_roster.rb'
+    - 'app/services/data_transfer/adapters/questionnaires.rb'
+    - 'app/services/data_transfer/importer.rb'
 
 # Offense count: 3
 # Configuration parameters: CountComments, Max, CountAsOne.
@@ -1063,6 +1090,8 @@ Metrics/ModuleLength:
 Metrics/ParameterLists:
   Exclude:
     - 'app/helpers/question_helper.rb'
+    - 'app/services/data_transfer/field.rb'
+    - 'app/services/data_transfer/importer.rb'
 
 # Offense count: 22
 # Configuration parameters: AllowedMethods, AllowedPatterns, Max.
@@ -1083,6 +1112,15 @@ Metrics/PerceivedComplexity:
     - 'app/models/response_map.rb'
     - 'app/models/student_task.rb'
     - 'app/models/team.rb'
+    - 'app/controllers/concerns/data_transfer_scoping.rb'
+    - 'app/controllers/import_controller.rb'
+    - 'app/services/data_transfer/adapters/base.rb'
+    - 'app/services/data_transfer/adapters/courses.rb'
+    - 'app/services/data_transfer/adapters/items.rb'
+    - 'app/services/data_transfer/adapters/participant_roster.rb'
+    - 'app/services/data_transfer/adapters/teams.rb'
+    - 'app/services/data_transfer/adapters/users.rb'
+    - 'app/services/data_transfer/importer.rb'
 
 # Offense count: 11
 Naming/AccessorMethodName:
