@@ -10,38 +10,38 @@ RSpec.describe 'Participants API', type: :request do
 
   let(:studenta) do
     User.create!(
-      name: "studenta",
+      username: "studenta",
       password_digest: "password",
       role_id: @roles[:student].id,
-      full_name: "Student A",
+      name: "Student A",
       email: "testuser@example.com"
     )
   end
 
   let(:studentb) do
     User.create!(
-      name: "studentb",
+      username: "studentb",
       password_digest: "password",
       role_id: @roles[:student].id,
-      full_name: "Student B",
+      name: "Student B",
       email: "testuser@example.com"
     )
   end
 
   let!(:instructor) do
     User.create!(
-      name: "Instructor",
+      username: "Instructor",
       password_digest: "password",
       role_id: @roles[:instructor].id,
-      full_name: "Instructor Name",
+      name: "Instructor Name",
       email: "instructor@example.com"
     )
   end
 
   let!(:assignment1) { Assignment.create!(name: 'Test Assignment 1', instructor_id: instructor.id) }
   let!(:assignment2) { Assignment.create!(name: 'Test Assignment 2', instructor_id: instructor.id) }
-  let!(:participant1) { AssignmentParticipant.create!(id: 1, user_id: studenta.id, parent_id: assignment1.id, handle: studenta.name) }
-  let!(:participant2) { AssignmentParticipant.create!(id: 2, user_id: studenta.id, parent_id: assignment2.id, handle: studenta.name) }
+  let!(:participant1) { AssignmentParticipant.create!(id: 1, user_id: studenta.id, parent_id: assignment1.id, handle: studenta.username) }
+  let!(:participant2) { AssignmentParticipant.create!(id: 2, user_id: studenta.id, parent_id: assignment2.id, handle: studenta.username) }
 
   let(:token) { JsonWebToken.encode({id: studenta.id}) }
   let(:Authorization) { "Bearer #{token}" }
@@ -290,17 +290,16 @@ RSpec.describe 'Participants API', type: :request do
       end
 
       def fetch_username(user_id)
-        User.find(user_id).name
+        User.find(user_id).username
       end
 
-      response '500', 'Participant already exist' do
+      response '422', 'Participant already exists' do
         let(:authorization) { 'mentor' }
         let(:participant) { { user_id: studenta.id, assignment_id: assignment1.id } }
-        let(:name) { User.find(participant[:user_id]).name }
+        let(:name) { User.find(participant[:user_id]).username }
 
         run_test! do |response|
-
-          expect(JSON.parse(response.body)['exception']).to eq("#<RuntimeError: The user #{name} is already a participant.>")
+          expect(JSON.parse(response.body)['error']).to eq("The user #{name} is already a participant.")
         end
       end
 
@@ -338,6 +337,55 @@ RSpec.describe 'Participants API', type: :request do
         run_test! do |response|
           expect(JSON.parse(response.body)['error']).to include('authorization not valid')
         end
+      end
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # GET /participants/teammates
+  # -------------------------------------------------------------------------
+  path '/participants/teammates' do
+    get 'Retrieve teammates grouped by course for the current user' do
+      tags 'Participants'
+      produces 'application/json'
+      parameter name: 'Authorization', in: :header, type: :string
+
+      response '200', 'returns teammates grouped by course with expected structure' do
+        let!(:team_setup) do
+          institution = Institution.create!(name: 'NCSU Teammates Test')
+          course      = Course.create!(name: 'CSC 517 Team', directory_path: 'csc517_team', instructor: instructor, institution: institution)
+          assignment  = Assignment.create!(name: 'Team Assignment', instructor: instructor, course: course)
+
+          teammate = User.create!(
+            username: 'teammate1', password_digest: 'password',
+            role_id: @roles[:student].id, name: 'Team Mate One',
+            email: 'teammate1@example.com'
+          )
+
+          team = AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id)
+          participant_a = AssignmentParticipant.create!(user_id: studenta.id, parent_id: assignment.id, handle: studenta.username)
+          participant_b = AssignmentParticipant.create!(user_id: teammate.id, parent_id: assignment.id, handle: teammate.username)
+
+          # user.teams traverses teams_users; team.users traverses teams_participants.
+          # all_teammates calls both, so both join tables must have rows.
+          TeamsUser.create!(team_id: team.id, user_id: studenta.id)
+          TeamsUser.create!(team_id: team.id, user_id: teammate.id)
+          TeamsParticipant.create!(team_id: team.id, user_id: studenta.id, participant_id: participant_a.id)
+          TeamsParticipant.create!(team_id: team.id, user_id: teammate.id, participant_id: participant_b.id)
+        end
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data).to be_a(Hash)
+          expect(data.keys).to include('CSC 517 Team')
+          expect(data['CSC 517 Team']).to include('Team Mate One')
+          expect(data['CSC 517 Team']).not_to include('Student A')
+        end
+      end
+
+      response '401', 'unauthorized request' do
+        let(:'Authorization') { 'Bearer ' }
+        run_test!
       end
     end
   end

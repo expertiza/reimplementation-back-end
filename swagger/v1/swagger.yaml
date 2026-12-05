@@ -1087,9 +1087,9 @@ paths:
                   type: string
                 private:
                   type: boolean
-                min_question_score:
+                min_item_score:
                   type: integer
-                max_question_score:
+                max_item_score:
                   type: integer
                 instructor_id:
                   type: integer
@@ -1098,8 +1098,8 @@ paths:
               - name
               - questionnaire_type
               - private
-              - min_question_score
-              - max_question_score
+              - min_item_score
+              - max_item_score
               - instructor_id
   "/questionnaires/{id}":
     parameters:
@@ -1141,7 +1141,7 @@ paths:
             schema:
               type: object
               properties:
-                min_question_score:
+                min_item_score:
                   type: integer
     patch:
       summary: update questionnaire
@@ -1167,7 +1167,7 @@ paths:
             schema:
               type: object
               properties:
-                min_question_score:
+                min_item_score:
                   type: integer
     delete:
       summary: delete questionnaire
@@ -1178,6 +1178,17 @@ paths:
           description: successful
         '404':
           description: not found
+        '422':
+          description: unprocessable entity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                required:
+                - error
   "/questionnaires/toggle_access/{id}":
     parameters:
     - name: id
@@ -1210,18 +1221,18 @@ paths:
           description: successful
         '404':
           description: not found
-  "/questions":
+  "/items":
     get:
-      summary: list questions
+      summary: list items
       tags:
-      - Questions
+      - Items
       responses:
         '200':
           description: successful
     post:
       summary: create item
       tags:
-      - Questions
+      - Items
       parameters: []
       responses:
         '201':
@@ -1244,15 +1255,15 @@ paths:
                   type: boolean
                 txt:
                   type: string
-                question_type:
+                item_type:
                   type: string
               required:
               - weight
               - questionnaire_id
               - break_before
               - txt
-              - question_type
-  "/questions/{id}":
+              - item_type
+  "/items/{id}":
     parameters:
     - name: id
       in: path
@@ -1262,7 +1273,7 @@ paths:
     get:
       summary: show item
       tags:
-      - Questions
+      - Items
       responses:
         '200':
           description: successful
@@ -1271,7 +1282,7 @@ paths:
     put:
       summary: update item
       tags:
-      - Questions
+      - Items
       parameters: []
       responses:
         '200':
@@ -1297,7 +1308,7 @@ paths:
     patch:
       summary: update item
       tags:
-      - Questions
+      - Items
       parameters: []
       responses:
         '200':
@@ -1323,13 +1334,13 @@ paths:
     delete:
       summary: delete item
       tags:
-      - Questions
+      - Items
       responses:
         '204':
           description: successful
         '404':
           description: not found
-  "/questions/delete_all/questionnaire/{id}":
+  "/items/delete_all/questionnaire/{id}":
     parameters:
     - name: id
       in: path
@@ -1337,15 +1348,15 @@ paths:
       schema:
         type: integer
     delete:
-      summary: delete all questions
+      summary: delete all items
       tags:
-      - Questions
+      - Items
       responses:
         '200':
           description: successful
         '404':
           description: not found
-  "/questions/show_all/questionnaire/{id}":
+  "/items/show_all/questionnaire/{id}":
     parameters:
     - name: id
       in: path
@@ -1353,19 +1364,19 @@ paths:
       schema:
         type: integer
     get:
-      summary: show all questions
+      summary: show all items
       tags:
-      - Questions
+      - Items
       responses:
         '200':
           description: successful
         '404':
           description: not found
-  "/questions/types":
+  "/items/types":
     get:
       summary: item types
       tags:
-      - Questions
+      - Items
       responses:
         '200':
           description: successful
@@ -1929,6 +1940,153 @@ paths:
               required:
               - user_name
               - password
+  /student_tasks/list:
+      get:
+        summary: List all Student Tasks
+        tags:
+          - Student Tasks
+        responses:
+          '200':
+            description: An array of student tasks
+  /student_tasks/view:
+    get:
+      summary: View a student task
+      tags:
+        - Student Tasks
+      parameters:
+        - in: query
+          name: id
+          schema:
+            type: string
+          required: true
+          description: The ID of the student task to retrieve
+      responses:
+        '200':
+          description: A specific student task
+  "/responses":
+    post:
+      summary: Create a new Response
+      tags:
+        - Responses
+      parameters: []
+      responses:
+        '201':
+          description: Response created successfully
+        '422':
+          description: Invalid request payload
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_id:
+                  type: integer
+                questionnaire_id:
+                  type: integer
+                content:
+                  type: string
+              required:
+                - user_id
+                - questionnaire_id
+                - content
+
+  "/responses/{id}":
+    parameters:
+      - name: id
+        in: path
+        description: ID of the response
+        required: true
+        schema:
+          type: integer
+    patch:
+      summary: Update a Response
+      tags:
+        - Responses
+      responses:
+        '200':
+          description: Response updated successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Response not found
+        '422':
+          description: Invalid request payload
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+    delete:
+      summary: Delete a Response
+      tags:
+        - Responses
+      responses:
+        '204':
+          description: Response deleted successfully
+        '404':
+          description: Response not found
+  "/responses/{id}/submit":
+    parameters:
+      - name: id
+        in: path
+        description: ID of the response
+        required: true
+        schema:
+          type: integer
+    patch:
+      summary: Submit a Response
+      tags:
+        - Responses
+      responses:
+        '200':
+          description: Response updated successfully
+        '403':
+          description: Deadline has passed
+        '404':
+          description: Response not found
+        '422':
+          description: All rubric items must be answered
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+  "/responses/:id/unsubmit":
+    parameters:
+      - name: id
+        in: path
+        description: ID of the response
+        required: true
+        schema:
+          type: integer
+    patch:
+      summary: Unsubmit a Response
+      tags:
+        - Responses
+      responses:
+        '200':
+          description: Response reopened for revision
+        '403':
+          description: Forbidden
+        '404':
+          description: Response not found
+        '422':
+          description: Response already unsubmitted
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
 servers:
 - url: http://{defaultHost}
   variables:

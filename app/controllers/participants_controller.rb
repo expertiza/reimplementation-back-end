@@ -13,7 +13,7 @@ class ParticipantsController < ApplicationController
     if participants.nil?
       render json: participants.errors, status: :unprocessable_entity
     else
-      render json: participants, status: :ok
+      render json: participants.map(&:attributes), status: :ok
     end
   end
 
@@ -60,7 +60,13 @@ class ParticipantsController < ApplicationController
 
     permissions = retrieve_participant_permissions(authorization)
 
-    participant = assignment.add_participant(user)
+    # add_participant raises an error if the user is already a participant
+    begin
+      participant = assignment.add_participant(user)
+    rescue StandardError => e
+      render json: { error: e.message }, status: :unprocessable_entity
+      return
+    end
     participant.authorization = authorization
     participant.can_submit = permissions[:can_submit]
     participant.can_review = permissions[:can_review]
@@ -115,6 +121,25 @@ class ParticipantsController < ApplicationController
       render json: { message: successful_deletion_message }, status: :ok
     else
       render json: participant.errors, status: :unprocessable_entity
+    end
+  end
+
+  # Returns all teammates grouped by course for the current user.
+  # GET /participants/teammates
+  def teammates
+    render json: AssignmentParticipant.all_teammates(current_user), status: :ok
+  end
+
+  # Returns the timeline of due dates and submitted review activity for a participant.
+  # GET /participants/:id/timeline
+  def timeline
+    participant = AssignmentParticipant.find_by(id: params[:id])
+    if participant.nil?
+      render json: { error: 'Participant not found' }, status: :not_found
+    elsif participant.user_id != current_user.id
+      render json: { error: 'Unauthorized' }, status: :forbidden
+    else
+      render json: participant.timeline_events, status: :ok
     end
   end
 
