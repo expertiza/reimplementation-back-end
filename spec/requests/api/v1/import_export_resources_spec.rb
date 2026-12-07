@@ -211,4 +211,41 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(AssignmentTeam.find_by(name: 'Team2')).to be_nil
     end
   end
+
+  describe 'review feedback regressions' do
+    let(:course_inst) { Institution.first }
+
+    it 'does not let an administrator reset the password of a higher or equal role' do
+      peer = create(:user, role: roles[:admin], institution: institution)
+      import('User', "username,name,email,password\n#{peer.username},#{peer.name},#{peer.email},hacked123\n",
+             user: admin, dup_action: 'UpdateExistingRecordAction')
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(peer.reload.authenticate('hacked123')).to be_falsey
+    end
+
+    it 'reports the real source line even after blank lines' do
+      import('Course', "name,institution\nGood,NCSU\n\nBad,Nowhere\n")
+      expect(json['errors'].first['row']).to eq(4)
+    end
+
+    it 'rejects two columns that map to the same field' do
+      import('Course', "name,Name\nA,B\n")
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(json['error']).to match(/duplicates/)
+    end
+
+    it 'says valid rows were saved when skipping bad rows' do
+      import('Course', "name,institution\nSaved,NCSU\nBad,Nowhere\n", on_error: 'skip')
+      expect(Course.where(name: 'Saved')).to exist
+      expect(json['message']).to include('valid rows were saved')
+    end
+
+    it 'exports items in sequence order' do
+      q = Questionnaire.create!(name: 'Q', instructor_id: owner.id, questionnaire_type: 'ReviewQuestionnaire',
+                                min_item_score: 0, max_item_score: 5)
+      import('Item', "seq,txt,item_type\n2,Second,Criterion\n1,First,Criterion\n", questionnaire_id: q.id)
+      table = export('Item', questionnaire_id: q.id)
+      expect(table.map { |r| r['txt'] }).to eq(%w[First Second])
+    end
+  end
 end

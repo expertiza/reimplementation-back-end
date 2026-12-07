@@ -28,8 +28,14 @@ module DataTransfer
 
     private
 
+    # find_each batches by primary key and ignores any order the adapter declared, so
+    # only use it for unordered scopes.
     def iterate(scope, &block)
-      scope.respond_to?(:find_each) ? scope.find_each(&block) : scope.each(&block)
+      if scope.respond_to?(:find_each) && scope.order_values.empty?
+        scope.find_each(&block)
+      else
+        scope.each(&block)
+      end
     end
 
     # Neutralize spreadsheet formula injection (cells starting with = + - @).

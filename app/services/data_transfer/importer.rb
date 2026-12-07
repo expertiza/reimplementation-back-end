@@ -93,23 +93,30 @@ module DataTransfer
 
     # Returns [{column_index => field_key}, [[line_number, attrs], ...], ignored_headers]
     def parse
-      text = read_text
-      table = begin
-        CSV.parse(text, headers: false, skip_blanks: true)
-      rescue CSV::MalformedCSVError => e
-        raise FileError, "Malformed CSV: #{e.message}"
-      end
-      header_row = @use_headers ? table.first : nil
+      table = read_table
+      header = @use_headers ? table.first : nil
       data_rows = @use_headers ? table.drop(1) : table
       raise FileError, "Too many rows (maximum #{MAX_ROWS})" if data_rows.size > MAX_ROWS
 
-      mapping, ignored = @use_headers ? map_header_row(header_row || []) : map_ordered_fields
-      first_line = @use_headers ? 2 : 1
-      rows = data_rows.each_with_index.map do |row, idx|
-        attrs = mapping.each_with_object({}) { |(i, key), h| h[key] = row[i]&.strip }
-        [idx + first_line, attrs]
+      mapping, ignored = @use_headers ? map_header_row(header&.last || []) : map_ordered_fields
+      rows = data_rows.map do |line, cells|
+        [line, mapping.each_with_object({}) { |(i, key), h| h[key] = cells[i]&.strip }]
       end
       [mapping, rows, ignored]
+    end
+
+    # Returns [[source_line, cells], ...], skipping blank lines but keeping the real
+    # line number of each record (also correct after blank or multi-line records).
+    def read_table
+      csv = CSV.new(read_text, headers: false)
+      csv.each_with_object([]) do |cells, table|
+        next if cells.empty? # blank line; CSV's skip_blanks would also hide it from lineno
+
+        extra_lines = cells.sum { |c| c.to_s.count("\n") }
+        table << [csv.lineno - extra_lines, cells]
+      end
+    rescue CSV::MalformedCSVError => e
+      raise FileError, "Malformed CSV: #{e.message}"
     end
 
     def field_lookup
@@ -123,7 +130,13 @@ module DataTransfer
       ignored = []
       headers.each_with_index do |header, i|
         key = field_lookup[DataTransfer.normalize_header(header)]
-        key ? mapping[i] = key : ignored << header.to_s.strip
+        unless key
+          ignored << header.to_s.strip
+          next
+        end
+        raise FileError, "Column '#{header.to_s.strip}' duplicates another column for '#{key}'" if mapping.value?(key)
+
+        mapping[i] = key
       end
       [mapping, ignored]
     end

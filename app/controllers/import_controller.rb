@@ -50,6 +50,13 @@ class ImportController < ApplicationController
     render json: { error: message, message: message }, status: :unprocessable_entity
   end
 
+  def problem_prefix(result, counts)
+    return 'Check found problems' if result.validate_only
+    return "Import finished with problems; the valid rows were saved (#{counts})" if result.committed
+
+    'Import failed, nothing was saved'
+  end
+
   def message_for(result)
     counts = "#{result.created} created, #{result.updated} updated, #{result.skipped} skipped"
     counts += ", #{result.users_created} new user accounts" if result.users_created.positive?
@@ -58,8 +65,7 @@ class ImportController < ApplicationController
     if result.errors.any?
       details = result.errors.first(5).map { |e| [e[:row] && "row #{e[:row]}", e[:message]].compact.join(': ') }
       more = result.errors.size > 5 ? " (and #{result.errors.size - 5} more)" : ''
-      prefix = result.validate_only ? 'Check found problems' : 'Import failed, nothing was saved'
-      return "#{prefix}. #{details.join('; ')}#{more}"
+      return "#{problem_prefix(result, counts)}. #{details.join('; ')}#{more}"
     end
 
     "Import complete: #{counts}."

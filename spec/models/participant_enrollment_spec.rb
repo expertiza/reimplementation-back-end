@@ -15,6 +15,18 @@ RSpec.describe 'Participant enrollment' do
       expect(participant.handle).to eq(user.username)
     end
 
+    it 'returns the winning participant when a concurrent enrollment hits the unique index' do
+      winner, = klass.enroll(parent_id: parent.id, user: user)
+      allow(klass).to receive(:find_by).and_call_original
+      allow(klass).to receive(:find_by).with(parent_id: parent.id, user_id: user.id).and_return(nil, winner)
+      allow(klass).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique)
+
+      participant, created = klass.enroll(parent_id: parent.id, user: user)
+
+      expect(created).to be false
+      expect(participant).to eq(winner)
+    end
+
     it 'uses the user handle when unused in this roster' do
       user.update!(handle: 'cool_handle')
       participant, = klass.enroll(parent_id: parent.id, user: user)

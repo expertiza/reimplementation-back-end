@@ -26,6 +26,12 @@ class Participant < ApplicationRecord
     participant = create!(parent_id: parent_id, user_id: user.id,
                           handle: default_handle(parent_id, user))
     [participant, true]
+  rescue ActiveRecord::RecordNotUnique
+    # A concurrent request enrolled the user first; the unique index rejected ours.
+    winner = find_by(parent_id: parent_id, user_id: user.id)
+    raise unless winner
+
+    [winner, false]
   end
 
   # The user's preferred handle if set and unused within this assignment/course,

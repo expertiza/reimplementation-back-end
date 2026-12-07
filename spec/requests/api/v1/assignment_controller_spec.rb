@@ -767,6 +767,46 @@ RSpec.describe 'Assignments API', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
       end
     end
+
+    context 'when import_course_participants is set' do
+      let(:student) do
+        User.create!(username: 'stu', name: 'Stu', email: 'stu@example.com', password: 'password',
+                     role_id: @roles[:student].id, institution_id: institution.id)
+      end
+
+      before { CourseParticipant.enroll(parent_id: course.id, user: student) }
+
+      def post_with_roster(name)
+        post '/assignments',
+             params: { assignment: { name: name, course_id: course.id }, import_course_participants: true }.to_json,
+             headers: { 'Content-Type' => 'application/json', 'Authorization' => Authorization() }
+      end
+
+      it "enrolls the course's participants in the new assignment" do
+        post_with_roster('With Roster')
+        expect(response).to have_http_status(:created)
+        created = Assignment.find(JSON.parse(response.body)['id'])
+        expect(AssignmentParticipant.where(parent_id: created.id).pluck(:user_id)).to eq([student.id])
+      end
+
+      it 'rolls back the assignment when enrollment fails' do
+        allow(AssignmentParticipant).to receive(:enroll).and_raise(ActiveRecord::RecordInvalid)
+        expect { post_with_roster('Broken Roster') }.not_to change(Assignment, :count)
+      end
+
+      it 'forbids a TA who is not mapped to the course from copying its roster' do
+        ta = User.create!(username: 'ta1', name: 'TA', email: 'ta@example.com', password: 'password',
+                          role_id: @roles[:ta].id, institution_id: institution.id)
+        ta_token = JsonWebToken.encode({ id: ta.id })
+        expect do
+          post '/assignments',
+               params: { assignment: { name: 'TA Try', course_id: course.id },
+                         import_course_participants: true }.to_json,
+               headers: { 'Content-Type' => 'application/json', 'Authorization' => "Bearer #{ta_token}" }
+        end.not_to change(Assignment, :count)
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
   end
 
   # -------------------------------------------------------------------------

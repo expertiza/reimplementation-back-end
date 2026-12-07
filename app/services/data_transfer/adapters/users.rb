@@ -70,10 +70,7 @@ module DataTransfer
       def update_existing(user, attrs, dup_action)
         return :skipped unless dup_action == UPDATE
 
-        unless super_admin? || user.id == current_user.id || user.parent_id == current_user.id ||
-               (admin? && user.institution_id == current_user.institution_id)
-          raise RowError.new("you cannot modify '#{user.username}'", field: 'username')
-        end
+        raise RowError.new("you cannot modify '#{user.username}'", field: 'username') unless manageable?(user)
 
         changes = coerce(attrs, strings: %w[name email], booleans: FLAGS)
         changes[:password] = attrs['password'] if attrs['password'].present?
@@ -86,6 +83,20 @@ module DataTransfer
 
         save_or_row_error!(user)
         :updated
+      end
+
+      # Self, or an account the importer owns/administers whose role is strictly below
+      # the importer's own (so a password-only row cannot reset a more privileged account).
+      def manageable?(user)
+        return true if super_admin? || user.id == current_user.id
+        return false unless strictly_below_importer?(user.role)
+
+        user.parent_id == current_user.id ||
+          (admin? && user.institution_id.present? && user.institution_id == current_user.institution_id)
+      end
+
+      def strictly_below_importer?(role)
+        role.present? && role != current_user.role && current_user.role.all_privileges_of?(role)
       end
 
       def resolve_role(name, default:)

@@ -77,10 +77,9 @@ module DataTransfer
           return update_existing(existing, extras, dup_action) if existing
 
           participant, created = participant_class.enroll(parent_id: @parent.id, user: user)
+          participant.update!(extras) if created && extras.any?
           @existing[user.id] = participant
           return :skipped unless created
-
-          participant.update!(extras) unless extras.empty?
         rescue StandardError
           @users.delete(username.downcase) if new_user # the row is rolled back, so forget the account
           raise
