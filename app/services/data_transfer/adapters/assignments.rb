@@ -26,20 +26,9 @@ module DataTransfer
 
         values = coerce(attrs, strings: %w[directory_path spec_location], booleans: BOOLS, integers: INTS)
 
-        assignment = scope.assignments.find_by(name: name)
-        if assignment
-          return :skipped unless dup_action == UPDATE
-
-          assignment.assign_attributes(values)
-          return :skipped unless assignment.changed?
-
-          save_or_row_error!(assignment)
-          return :updated
+        persist(scope.assignments.find_by(name: name), values, dup_action) do
+          Assignment.new(values.merge(name: name, course_id: scope.id, instructor_id: scope.instructor_id))
         end
-
-        save_or_row_error!(Assignment.new(values.merge(name: name, course_id: scope.id,
-                                                       instructor_id: scope.instructor_id)))
-        :created
       end
 
       def export_scope = scope.assignments.order(:id)

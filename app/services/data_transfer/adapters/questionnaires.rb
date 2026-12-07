@@ -3,6 +3,8 @@
 module DataTransfer
   module Adapters
     class Questionnaires < Base
+      include Visibility
+
       def fields
         @fields ||= [
           Field.build(:name, label: 'Name', required: true),
@@ -23,27 +25,11 @@ module DataTransfer
         values = coerce(attrs, strings: %w[instruction_loc], booleans: %w[private],
                                integers: %w[min_item_score max_item_score])
         existing = Questionnaire.find_by(name: name, instructor_id: current_user.id)
-        if existing
-          return :skipped unless dup_action == UPDATE
-
-          existing.assign_attributes(values)
-          return :skipped unless existing.changed?
-
-          save_or_row_error!(existing)
-          return :updated
+        persist(existing, values, dup_action) do
+          type = normalized_type(attrs['questionnaire_type'])
+          type.constantize.new({ min_item_score: 0, max_item_score: 5 }.merge(values)
+                                 .merge(name: name, instructor_id: current_user.id, questionnaire_type: type))
         end
-
-        type = attrs['questionnaire_type'].to_s.delete(' ')
-        type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
-        unless Questionnaire::QUESTIONNAIRE_TYPES.include?(type)
-          raise RowError.new("must be one of #{Questionnaire::QUESTIONNAIRE_TYPES.join(', ')}",
-                             field: 'questionnaire_type')
-        end
-
-        record = type.constantize.new({ min_item_score: 0, max_item_score: 5 }.merge(values)
-                                        .merge(name: name, instructor_id: current_user.id, questionnaire_type: type))
-        save_or_row_error!(record)
-        :created
       end
 
       def export_scope
@@ -52,6 +38,17 @@ module DataTransfer
       end
 
       def export_value(record, key) = record.public_send(key)
+
+      private
+
+      def normalized_type(raw)
+        type = raw.to_s.delete(' ')
+        type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
+        return type if Questionnaire::QUESTIONNAIRE_TYPES.include?(type)
+
+        raise RowError.new("must be one of #{Questionnaire::QUESTIONNAIRE_TYPES.join(', ')}",
+                           field: 'questionnaire_type')
+      end
     end
   end
 end

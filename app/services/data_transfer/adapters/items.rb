@@ -37,21 +37,9 @@ module DataTransfer
                                integers: %w[weight seq])
         values[:txt] = attrs['txt']
         values[:item_type] = Item::ITEM_TYPES.find { |t| t.casecmp?(type) }
-        existing = values[:seq] && @existing[values[:seq]]
-        if existing
-          return :skipped unless dup_action == UPDATE
-
-          existing.assign_attributes(values)
-          return :skipped unless existing.changed?
-
-          save_or_row_error!(existing)
-          return :updated
+        persist(values[:seq] && @existing[values[:seq]], values, dup_action) do
+          scope.items.build({ break_before: false }.merge(values)).tap { |item| @existing[item.seq.to_i] = item }
         end
-
-        item = scope.items.build({ break_before: false }.merge(values))
-        save_or_row_error!(item)
-        @existing[item.seq.to_i] = item
-        :created
       end
 
       def export_scope = scope.items.reorder(:seq, :id)

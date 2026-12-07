@@ -16,8 +16,8 @@ module DataTransfer
     MAX_BYTES = 2 * 1024 * 1024
     MAX_ROWS = 5_000
 
-    Result = Struct.new(:committed, :validate_only, :created, :updated, :skipped, :users_created, :errors, :ignored_columns,
-                        keyword_init: true) do
+    Result = Struct.new(:committed, :validate_only, :created, :updated, :skipped, :users_created,
+                        :errors, :ignored_columns, keyword_init: true) do
       def to_h
         super.merge(error_count: errors.size)
       end
@@ -66,10 +66,12 @@ module DataTransfer
       end
 
       aborted = @on_error == :abort && errors.any?
+      # An aborted real import saves nothing, so its counts are reported as zero.
+      saved = ->(count) { aborted && !@validate_only ? 0 : count }
       users_created = @adapter.respond_to?(:users_created) ? @adapter.users_created : 0
-      Result.new(committed: !@validate_only && !aborted, validate_only: @validate_only, created: aborted && !@validate_only ? 0 : created,
-                 updated: aborted && !@validate_only ? 0 : updated, skipped: skipped,
-                 users_created: aborted && !@validate_only ? 0 : users_created, errors: errors, ignored_columns: ignored)
+      Result.new(committed: !@validate_only && !aborted, validate_only: @validate_only,
+                 created: saved.call(created), updated: saved.call(updated), skipped: skipped,
+                 users_created: saved.call(users_created), errors: errors, ignored_columns: ignored)
     end
 
     private

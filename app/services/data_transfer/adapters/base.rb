@@ -6,13 +6,10 @@ module DataTransfer
     # Importer/Exporter. Subclasses declare +fields+ once; import, export and the
     # API metadata are all derived from that declaration.
     class Base
+      include Coercion
+
       SKIP = 'SkipRecordAction'
       UPDATE = 'UpdateExistingRecordAction'
-
-      BOOLEANS = {
-        'true' => true, '1' => true, 'yes' => true, 'y' => true,
-        'false' => false, '0' => false, 'no' => false, 'n' => false
-      }.freeze
 
       # +scope+ is the assignment/course/questionnaire the CSV applies to (nil for
       # global resources such as users); +current_user+ is who is importing/exporting.
@@ -72,66 +69,22 @@ module DataTransfer
 
       attr_reader :scope, :current_user
 
-      def parse_bool(raw, field)
-        return nil if raw.blank?
+      # The shared "row matches an existing record?" decision. Pass the matching
+      # record (or nil), the attributes to apply, and a block that builds a new record.
+      # Returns :created, :updated or :skipped.
+      def persist(existing, values, dup_action)
+        if existing
+          return :skipped unless dup_action == UPDATE
 
-        BOOLEANS.fetch(raw.to_s.strip.downcase) do
-          raise RowError.new("must be true or false, got '#{raw}'", field: field)
-        end
-      end
+          existing.assign_attributes(values)
+          return :skipped unless existing.changed?
 
-      def parse_int(raw, field)
-        return nil if raw.blank?
-
-        Integer(raw.to_s.strip, 10)
-      rescue ArgumentError
-        raise RowError.new("must be a whole number, got '#{raw}'", field: field)
-      end
-
-      # Builds {attr => value} for the listed fields that are present in the row.
-      def super_admin? = current_user.role.name == 'Super Administrator'
-      def admin? = current_user.role.all_privileges_of?(Role.find_by(name: 'Administrator'))
-
-      # Ids of the instructors whose records the current user may see (nil = everyone).
-      def visible_owner_ids
-        return nil if super_admin?
-
-        admin? ? current_user.self_and_descendant_ids : [current_user.id]
-      end
-
-      def visible_courses
-        ids = visible_owner_ids
-        ids ? Course.where(instructor_id: ids) : Course.all
-      end
-
-      def visible_assignments
-        ids = visible_owner_ids
-        return Assignment.all unless ids
-
-        Assignment.where(instructor_id: ids).or(Assignment.where(course_id: visible_courses.select(:id)))
-      end
-
-      # Resolves the optional `instructor` column to a user the importer may act for.
-      def resolve_owner(username)
-        return current_user if username.blank?
-
-        owner = User.find_by(username: username)
-        raise RowError.new("unknown instructor '#{username}'", field: 'instructor') unless owner
-
-        ids = visible_owner_ids
-        if ids && !ids.include?(owner.id)
-          raise RowError.new("you cannot import on behalf of '#{username}'", field: 'instructor')
+          save_or_row_error!(existing)
+          return :updated
         end
 
-        owner
-      end
-
-      def coerce(attrs, booleans: [], integers: [], strings: [])
-        out = {}
-        strings.each { |k| out[k.to_sym] = attrs[k.to_s] if attrs[k.to_s].present? }
-        booleans.each { |k| (v = parse_bool(attrs[k.to_s], k.to_s)).nil? || out[k.to_sym] = v }
-        integers.each { |k| (v = parse_int(attrs[k.to_s], k.to_s)).nil? || out[k.to_sym] = v }
-        out
+        save_or_row_error!(yield)
+        :created
       end
 
       def save_or_row_error!(record)

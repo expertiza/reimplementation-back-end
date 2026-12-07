@@ -5,6 +5,8 @@ module DataTransfer
     # Users the current user is allowed to manage. New users are created under the
     # importer (parent) and can only receive a role below the importer's own.
     class Users < Base
+      include Visibility
+
       FLAGS = %w[email_on_review email_on_submission email_on_review_of_review copy_of_emails].freeze
 
       def fields

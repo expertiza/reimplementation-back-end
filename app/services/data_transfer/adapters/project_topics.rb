@@ -30,18 +30,7 @@ module DataTransfer
                    else
                      scope.project_topics.find_by(topic_name: name)
                    end
-        if existing
-          return :skipped unless dup_action == UPDATE
-
-          existing.assign_attributes(values)
-          return :skipped unless existing.changed?
-
-          save_or_row_error!(existing)
-          return :updated
-        end
-
-        save_or_row_error!(scope.project_topics.build(values))
-        :created
+        persist(existing, values, dup_action) { scope.project_topics.build(values) }
       end
 
       def export_scope = scope.project_topics.order(:id)

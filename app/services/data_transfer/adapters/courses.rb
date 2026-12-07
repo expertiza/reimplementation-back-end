@@ -3,6 +3,8 @@
 module DataTransfer
   module Adapters
     class Courses < Base
+      include Visibility
+
       def fields
         @fields ||= [
           Field.build(:name, label: 'Name', required: true),
@@ -33,26 +35,15 @@ module DataTransfer
           values[:institution_id] = inst.id
         end
 
-        course = Course.find_by(name: name, instructor_id: owner.id)
-        if course
-          return :skipped unless dup_action == UPDATE
+        persist(Course.find_by(name: name, instructor_id: owner.id), values, dup_action) do
+          values[:directory_path] ||= name.parameterize(separator: '_')
+          values[:institution_id] ||= owner.institution_id
+          unless values[:institution_id]
+            raise RowError.new("is required (#{owner.username} has none)", field: 'institution')
+          end
 
-          course.assign_attributes(values)
-          return :skipped unless course.changed?
-
-          save_or_row_error!(course)
-          return :updated
+          Course.new(values.merge(name: name, instructor_id: owner.id))
         end
-
-        values[:directory_path] ||= name.parameterize(separator: '_')
-        values[:institution_id] ||= owner.institution_id
-        unless values[:institution_id]
-          raise RowError.new("is required (#{owner.username} has none)",
-                           field: 'institution')
-        end
-
-        save_or_row_error!(Course.new(values.merge(name: name, instructor_id: owner.id)))
-        :created
       end
 
       def export_scope = visible_courses.includes(:institution, :instructor).order(:id)
