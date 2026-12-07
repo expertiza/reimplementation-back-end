@@ -121,7 +121,7 @@ RSpec.describe 'JoinTeamRequests API', type: :request do
 
   describe 'Authorization Tests' do
     context 'when user is admin' do
-      let(:admin_token) { JsonWebToken.encode({id: admin.id}) }
+      let(:admin_token) { JsonWebToken.encode({id: administrator.id}) }
       let(:admin_headers) { { 'Authorization' => "Bearer #{admin_token}" } }
 
       it 'allows admin to view all join team requests' do

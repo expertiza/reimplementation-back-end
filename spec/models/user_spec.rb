@@ -15,11 +15,11 @@ RSpec.describe User, type: :model do
       expect(user.errors[:name]).to include("can't be blank")
     end
 
-    it 'validates uniqueness of name' do
+    it 'validates uniqueness of username' do
       duplicate_user = user.dup
-      duplicate_user.name = user.name
+      duplicate_user.username = user.username
       duplicate_user.save
-      expect(duplicate_user.errors[:name]).to include('has already been taken')
+      expect(duplicate_user.errors[:username]).to include('has already been taken')
     end
 
     it 'validates presence of email' do
@@ -40,10 +40,10 @@ RSpec.describe User, type: :model do
       expect(user.errors[:password]).to include('is too short (minimum is 6 characters)')
     end
 
-    it 'validates presence of full_name' do
-      user.full_name = nil
+    it 'validates presence of username' do
+      user.username = nil
       expect(user).not_to be_valid
-      expect(user.errors[:full_name]).to include("can't be blank")
+      expect(user.errors[:username]).to include("can't be blank")
     end
   end
 
@@ -52,8 +52,7 @@ RSpec.describe User, type: :model do
     it { should belong_to(:institution).optional }
     it { should belong_to(:parent).class_name('User').optional }
     it { should have_many(:users).dependent(:nullify) }
-    it { should have_many(:invitations) }
-    it { should have_many(:assignments) }
+    it { should have_many(:assignments).with_foreign_key(:instructor_id).inverse_of(:instructor) }
     it { should have_many(:teams_users).dependent(:destroy) }
     it { should have_many(:teams).through(:teams_users) }
     it { should have_many(:participants) }
@@ -111,8 +110,8 @@ RSpec.describe User, type: :model do
       expect(result).to eq(user)
     end
 
-    it 'returns a user when login is name' do
-      result = User.login_user(user.name)
+    it 'returns a user when login is username' do
+      result = User.login_user(user.username)
       expect(result).to eq(user)
     end
 

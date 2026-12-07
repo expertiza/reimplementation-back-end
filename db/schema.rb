@@ -327,11 +327,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.datetime "updated_at", null: false
   end
 
-  create_table "quiz_question_choices",
-               id: :integer,
-               charset: "latin1",
-               collation: "latin1_swedish_ci",
-               force: :cascade do |t|
+  create_table "quiz_question_choices", id: :integer, charset: "latin1", collation: "latin1_swedish_ci", force: :cascade do |t|
     t.integer "question_id"
     t.text "txt"
     t.boolean "iscorrect", default: false
