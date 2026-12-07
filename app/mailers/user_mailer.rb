@@ -1,5 +1,6 @@
 class UserMailer < ApplicationMailer
   default from: "expertizamailer@gmail.com"
+  self.delivery_job = PasswordResetMailDeliveryJob
 
   def password_reset_email(user, token)
     @user = user

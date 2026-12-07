@@ -16,8 +16,7 @@ class User < ApplicationRecord
   belongs_to :institution, optional: true
   belongs_to :parent, class_name: 'User', optional: true
   has_many :users, foreign_key: 'parent_id', dependent: :nullify
-  has_many :invitations
-  has_many :assignments
+  has_many :assignments, foreign_key: 'instructor_id', inverse_of: :instructor
   has_many :teams_users, dependent: :destroy
   has_many :teams, through: :teams_users
   has_many :participants
@@ -72,14 +71,10 @@ class User < ApplicationRecord
   # Get instructor_id of the user, if the user is TA,
   # return the id of the instructor else return the id of the user for superior roles
   def instructor_id
-    case role
-    when Role::INSTRUCTOR, Role::ADMINISTRATOR, Role::SUPER_ADMINISTRATOR
-      id
-    when Role::TEACHING_ASSISTANT
-      my_instructor
-    else
-      raise NotImplementedError, "Unknown role: #{role.name}"
-    end
+    return id if role.instructor? || role.administrator? || role.super_administrator?
+    return parent_id if role.ta?
+
+    raise NotImplementedError, "Unknown role: #{role.name}"
   end
 
   def can_impersonate?(user)
