@@ -57,12 +57,12 @@ class AssignmentsController < ApplicationController
     # (If the assignment doesn't belong to a course, there can't be a TA, so we don't
     # have to worry about that case. If an admin creates an assignment and wants it to
     # belong to an instructor, they can impersonate the instructor instead.)
-    assignment.instructor_id = owning_instructor_id(assignment)
+    assignment.assign_instructor_from_course(fallback: current_user)
     if import_course_participants? && !may_copy_course_roster?(assignment)
       return render json: { error: 'You cannot import participants from that course' }, status: :forbidden
     end
 
-    if save_with_roster(assignment)
+    if assignment.save_with_course_roster(copy_roster: import_course_participants?)
       render json: assignment, status: :created
     else
       render json: assignment.errors, status: :unprocessable_entity
@@ -327,36 +327,11 @@ class AssignmentsController < ApplicationController
     ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
   end
 
-  def owning_instructor_id(assignment)
-    return current_user.id if assignment.course_id.blank?
-
-    Course.find_by(id: assignment.course_id)&.instructor_id || current_user.id
-  end
-
-  # One transaction: a failed enrollment must not leave a half-built assignment.
-  def save_with_roster(assignment)
-    Assignment.transaction do
-      next false unless assignment.save
-
-      enroll_course_participants(assignment) if import_course_participants?
-      true
-    end
-  end
-
   # Copying a course roster is only allowed for someone who manages that course
   # (TAs are limited to the courses they are mapped to).
   def may_copy_course_roster?(assignment)
     course = Course.find_by(id: assignment.course_id)
     course.nil? || current_user_can_manage?(course)
-  end
-
-  # Enrol everyone in the assignment's course as an AssignmentParticipant (existing ones are left alone).
-  def enroll_course_participants(assignment)
-    return if assignment.course_id.blank?
-
-    CourseParticipant.where(parent_id: assignment.course_id).includes(:user).find_each do |cp|
-      AssignmentParticipant.enroll(parent_id: assignment.id, user: cp.user) if cp.user
-    end
   end
 
   def assignment_params

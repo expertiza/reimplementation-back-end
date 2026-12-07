@@ -144,6 +144,33 @@ class Assignment < ApplicationRecord
     participant
   end
 
+  # The instructor of an assignment in a course is the course's instructor; otherwise
+  # the +fallback+ user (normally the one creating it).
+  def assign_instructor_from_course(fallback:)
+    self.instructor_id = course&.instructor_id || fallback.id
+  end
+
+  # Saves the assignment and, when +copy_roster+ is true, enrolls everyone in its course
+  # as an AssignmentParticipant. One transaction: a failed enrollment leaves nothing behind.
+  # Returns false (with errors set) when the assignment itself is invalid.
+  def save_with_course_roster(copy_roster: false)
+    transaction do
+      next false unless save
+
+      enroll_course_participants if copy_roster
+      true
+    end
+  end
+
+  # Enrolls the assignment's course participants (existing enrollments are left alone).
+  def enroll_course_participants
+    return if course_id.blank?
+
+    CourseParticipant.where(parent_id: course_id).includes(:user).find_each do |course_participant|
+      AssignmentParticipant.enroll(parent_id: id, user: course_participant.user) if course_participant.user
+    end
+  end
+
   # Remove a participant from the assignment based on the provided user_id.
   # This method finds the AssignmentParticipant with the given assignment_id and user_id,
   # and then deletes the corresponding record from the database.
