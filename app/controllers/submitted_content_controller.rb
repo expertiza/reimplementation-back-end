@@ -254,8 +254,8 @@ class SubmittedContentController < ApplicationController
     # Either the team has no directory number yet (no file has been
     # uploaded and no folder created, so team_folder_path returns nil), or the requested
     # folder does not exist on disk. Return an empty listing rather than an error, and
-    # still include the hyperlinks: they are stored on the team record, not on disk, so a
-    # team can have hyperlinks without any uploaded files.
+    # still include the hyperlinks: they are stored in the AssignmentTeam's record in the db,
+    # not on disk, so a team can have hyperlinks without any uploaded files.
     unless full_path && File.exist?(full_path)
       return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
                     status: :ok
