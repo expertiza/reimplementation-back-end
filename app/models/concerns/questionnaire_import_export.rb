@@ -8,8 +8,7 @@
 module QuestionnaireImportExport
   extend ActiveSupport::Concern
   include Transferable
-
-  ITEM_COLUMNS = %w[seq txt item_type weight size alternatives break_before min_label max_label].freeze
+  include QuestionnaireItemRows
 
   class_methods do
     include DataTransfer::Coercion
@@ -42,35 +41,52 @@ module QuestionnaireImportExport
     end
 
     # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, user:, state: {}, **)
+    def prepare_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
-      # +state+ holds the questionnaires created earlier in this same file, by name.
-      # One that exists from before the import is skipped; one created by an earlier row
-      # just gets another question.
-      return DataTransfer::Plan.new(:skip) if state[name].nil? && exists?(name: name, instructor_id: user.id)
 
       item = item_attributes(row)
+      # +state+ holds the questionnaires already handled earlier in this same file, by name:
+      # their other rows just add (or update) a question.
       return DataTransfer::Plan.new(:add_item, item: item) if state[name]
+
+      existing = find_by(name: name, instructor_id: user.id)
+      return duplicate_plan(existing, update_attributes_for(row), dup_action, item: item) if existing
 
       DataTransfer::Plan.new(:create, name: name, item: item, attributes: attributes_for(row, name, user))
     end
 
-    # Creates the questionnaire on its first row and adds a question for every row that has one.
-    # Returns :created or :skipped.
-    def create_from_import!(row, user:, state: {}, **options)
-      plan = prepare_import(row, user: user, state: state, **options)
-      return :skipped if plan.action == :skip
-
-      if plan.action == :create
-        type = plan.data[:attributes][:questionnaire_type]
-        state[plan.data[:name]] = type.constantize.create!(plan.data[:attributes])
+    # Creates the questionnaire on its first row (or updates an existing one) and adds or
+    # updates a question for every row that has one. Returns :created, :updated or :skipped.
+    def create_from_import!(row, user:, state: {}, dup_action: DataTransfer::SKIP, **options)
+      plan = prepare_import(row, user: user, state: state, dup_action: dup_action, **options)
+      case plan.action
+      when :skip then :skipped
+      when :add_item then save_item(state[row['name']], plan.data[:item], dup_action) || :skipped
+      when :update then update_questionnaire(plan, state, row['name'], dup_action)
+      else create_questionnaire(plan, state, dup_action)
       end
-      add_item(state[row['name']], plan.data[:item]) # nil when the row has no question
-      :created
     end
 
     private
+
+    def create_questionnaire(plan, state, dup_action)
+      type = plan.data[:attributes][:questionnaire_type]
+      questionnaire = state[plan.data[:name]] = type.constantize.create!(plan.data[:attributes])
+      save_item(questionnaire, plan.data[:item], dup_action)
+      :created
+    end
+
+    def update_questionnaire(plan, state, name, dup_action)
+      questionnaire = state[name] = plan.data[:record]
+      result = update_record!(questionnaire, plan.data[:attributes])
+      save_item(questionnaire, plan.data[:item], dup_action) || result
+    end
+
+    # An update only changes the columns the row provides (the type of a questionnaire never changes).
+    def update_attributes_for(row)
+      coerce(row, strings: %w[instruction_loc], booleans: %w[private], integers: %w[min_item_score max_item_score])
+    end
 
     def attributes_for(row, name, user)
       type = normalized_type(row['questionnaire_type'])
@@ -89,28 +105,6 @@ module QuestionnaireImportExport
       raise DataTransfer::RowError.new("must be one of #{Questionnaire::QUESTIONNAIRE_TYPES.join(', ')}",
                                        field: 'questionnaire_type')
     end
-
-    # The question described by a row, or nil when the row has no question text.
-    def item_attributes(row)
-      return nil if row['txt'].nil? && row['item_type'].blank?
-
-      coerce(row, strings: %w[size alternatives min_label max_label], booleans: %w[break_before],
-                  integers: %w[weight seq])
-        .reverse_merge(break_before: false)
-        .merge(txt: row['txt'].to_s, item_type: normalized_item_type(row['item_type']))
-    end
-
-    def normalized_item_type(raw)
-      type = raw.to_s.strip
-      raise DataTransfer::RowError.new('is required', field: 'item_type') if type.empty?
-
-      Item::ITEM_TYPES.find { |t| t.casecmp?(type) } ||
-        raise(DataTransfer::RowError.new("must be one of #{Item::ITEM_TYPES.join(', ')}", field: 'item_type'))
-    end
-
-    def add_item(questionnaire, attributes)
-      questionnaire.items.create!(attributes) if attributes
-    end
   end
 
   # One CSV row per question (a questionnaire without questions gives one row).
@@ -118,7 +112,7 @@ module QuestionnaireImportExport
     sorted = items.sort_by { |i| [i.seq.to_i, i.id] }
     # [nil] gives one row with empty question columns when there are no questions
     (sorted.presence || [nil]).map do |item|
-      columns.map { |key| ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
+      columns.map { |key| QuestionnaireItemRows::ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
     end
   end
 end

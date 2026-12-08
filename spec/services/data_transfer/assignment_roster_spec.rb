@@ -204,7 +204,7 @@ create_missing_users: true)
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
         external_fields: %w[name email role parent email_on_review email_on_submission institution],
-        available_actions_on_dup: %w[SkipRecordAction],
+        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction],
         supports_user_creation: true
       )
       export = DataTransfer::ImporterExporter.export_metadata(AssignmentParticipant)

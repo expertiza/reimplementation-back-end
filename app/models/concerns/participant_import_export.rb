@@ -44,7 +44,7 @@ module ParticipantImportExport
     end
 
     # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, destination:, create_missing_users: false, **)
+    def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
       username = row['username'].to_s
       raise DataTransfer::RowError.new('is required', field: 'username') if username.empty?
 
@@ -52,22 +52,23 @@ module ParticipantImportExport
       user = User.find_by(username: username)
       # Unknown username: build (not save) a new account, but only if the user opted in.
       user ||= new_user_for(row, username, destination, create_missing_users)
-      return DataTransfer::Plan.new(:skip) if user.persisted? && exists?(parent_id: destination.id, user_id: user.id)
+      existing = user.persisted? && find_by(parent_id: destination.id, user_id: user.id)
+      return duplicate_plan(existing, attrs, dup_action) if existing
 
       DataTransfer::Plan.new(:create, user: user, attrs: attrs)
     end
 
-    # Enrolls the user (creating the account first when allowed). Returns :created or :skipped.
+    # Enrolls the user (creating the account first when allowed), or updates an existing
+    # participant's handle and permissions. Returns :created, :updated or :skipped.
     def create_from_import!(row, destination:, **options)
       plan = prepare_import(row, destination: destination, **options)
-      return :skipped if plan.action == :skip
+      run_plan(plan) do
+        plan.data[:user].save! if plan.data[:user].new_record? # the new account, if there is one
+        participant, created = enroll(parent_id: destination.id, user: plan.data[:user])
+        next :skipped unless created # enroll found an existing participant, so leave it alone
 
-      plan.data[:user].save! if plan.data[:user].new_record? # the new account, if there is one
-      participant, created = enroll(parent_id: destination.id, user: plan.data[:user])
-      return :skipped unless created # enroll found an existing participant, so leave it alone
-
-      participant.update!(plan.data[:attrs]) if plan.data[:attrs].any?
-      :created
+        participant.update!(plan.data[:attrs]) if plan.data[:attrs].any?
+      end
     end
 
     private

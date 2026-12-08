@@ -28,26 +28,31 @@ module CourseImportExport
     end
 
     # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, user:, **)
+    def prepare_import(row, user:, dup_action: DataTransfer::SKIP, **)
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
 
       owner = owner_for(row['instructor'], user)
-      return DataTransfer::Plan.new(:skip) if exists?(name: name, instructor_id: owner.id)
+      existing = find_by(name: name, instructor_id: owner.id)
+      return duplicate_plan(existing, update_attributes_for(row), dup_action) if existing
 
       DataTransfer::Plan.new(:create, attributes: attributes_for(row, name, owner))
     end
 
-    # Creates the course. Returns :created or :skipped.
+    # Creates the course, or updates an existing one. Returns :created, :updated or :skipped.
     def create_from_import!(row, user:, **options)
       plan = prepare_import(row, user: user, **options)
-      return :skipped if plan.action == :skip
-
-      create!(plan.data[:attributes])
-      :created
+      run_plan(plan) { create!(plan.data[:attributes]) }
     end
 
     private
+
+    # An update only changes the columns the row provides.
+    def update_attributes_for(row)
+      values = coerce(row, strings: %w[directory_path info], booleans: %w[private])
+      values[:institution_id] = institution_id_for(row['institution'], nil) if row['institution'].present?
+      values
+    end
 
     def attributes_for(row, name, owner)
       values = coerce(row, strings: %w[directory_path info], booleans: %w[private])

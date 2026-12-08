@@ -30,23 +30,22 @@ module ProjectTopicImportExport
     end
 
     # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, destination:, **)
+    def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = row['topic_name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'topic_name') if name.empty?
-      return DataTransfer::Plan.new(:skip) if existing_topic(row, destination, name)
 
       values = coerce(row, strings: %w[topic_identifier category description link],
-                           integers: %w[max_choosers micropayment])
-      DataTransfer::Plan.new(:create, values: values.merge(topic_name: name))
+                           integers: %w[max_choosers micropayment]).merge(topic_name: name)
+      existing = existing_topic(row, destination, name)
+      return duplicate_plan(existing, values, dup_action) if existing
+
+      DataTransfer::Plan.new(:create, attributes: values)
     end
 
-    # Creates the topic. Returns :created or :skipped.
+    # Creates the topic, or updates an existing one. Returns :created, :updated or :skipped.
     def create_from_import!(row, destination:, **options)
       plan = prepare_import(row, destination: destination, **options)
-      return :skipped if plan.action == :skip
-
-      destination.project_topics.create!(plan.data[:values])
-      :created
+      run_plan(plan) { destination.project_topics.create!(plan.data[:attributes]) }
     end
 
     private

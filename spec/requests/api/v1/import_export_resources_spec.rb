@@ -94,6 +94,16 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(User.find_by(username: 'ok1')).to be_nil
     end
 
+    it 'offers only the skip action and refuses to update users' do
+      get '/import/User', headers: headers_for(owner)
+      expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction])
+
+      mine = create(:user, username: 'mine2', role: roles[:student], parent_id: owner.id)
+      import('User', "username,name,email\nmine2,Renamed,mine2@x.com\n", dup_action: 'UpdateExistingRecordAction')
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(mine.reload.name).not_to eq('Renamed')
+    end
+
     it 'skips usernames that already exist, so existing accounts are never changed' do
       mine = create(:user, username: 'mine', role: roles[:student], parent_id: owner.id)
       theirs = create(:user, username: 'theirs', role: roles[:student], parent_id: other.id)
@@ -262,6 +272,56 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(CourseTeam.find_by(name: 'CT1', parent_id: course.id).participants.map { |p| p.user.username })
         .to eq(['cam'])
       expect(export('CourseTeam', course_id: course.id).first['members']).to eq('cam')
+    end
+  end
+
+  describe 'updating existing records' do
+    let(:update) { { dup_action: 'UpdateExistingRecordAction' } }
+    let!(:course) { create(:course, name: 'ECE517', info: 'old', instructor: owner, institution: institution) }
+    let!(:assignment) { Assignment.create!(name: 'A1', instructor_id: owner.id, course_id: course.id) }
+
+    it 'updates courses and assignments from the columns given' do
+      import('Course', "name,info\nECE517,new info\n", **update)
+      expect(json).to include('updated' => 1, 'created' => 0)
+      expect(course.reload).to have_attributes(info: 'new info')
+
+      import('Assignment', "name,max_team_size\nA1,4\n", course_id: course.id, **update)
+      expect(json).to include('updated' => 1)
+      expect(assignment.reload.max_team_size).to eq(4)
+
+      import('Assignment', "name,max_team_size\nA1,4\n", course_id: course.id, **update)
+      expect(json).to include('updated' => 0, 'skipped' => 1) # nothing changed
+    end
+
+    it 'updates topics matched by identifier' do
+      assignment.project_topics.create!(topic_identifier: 'T1', topic_name: 'Old name', max_choosers: 1)
+      import('ProjectTopic', "topic_identifier,topic_name,max_choosers\nT1,New name,3\n",
+             assignment_id: assignment.id, **update)
+      expect(json).to include('updated' => 1)
+      expect(assignment.project_topics.find_by(topic_identifier: 'T1')).to have_attributes(topic_name: 'New name',
+                                                                                           max_choosers: 3)
+    end
+
+    it 'adds new members to an existing team' do
+      amy = create(:user, username: 'amy2', role: roles[:student])
+      bob = create(:user, username: 'bob2', role: roles[:student])
+      [amy, bob].each { |u| AssignmentParticipant.enroll(parent_id: assignment.id, user: u) }
+      import('Team', "name,members\nT,amy2\n", assignment_id: assignment.id)
+
+      import('Team', "name,members\nT,amy2;bob2\n", assignment_id: assignment.id, **update)
+      expect(json).to include('updated' => 1, 'created' => 0)
+      expect(AssignmentTeam.find_by(name: 'T').participants.map { |p| p.user.username }).to match_array(%w[amy2 bob2])
+    end
+
+    it 'updates a questionnaire and the questions at the same position, and adds new ones' do
+      import('Questionnaire', "name,type,seq,txt,item_type\nRub,Review,1,Old text,Criterion\n")
+      csv = "name,type,instruction_loc,seq,txt,item_type\nRub,Review,http://x,1,New text,Criterion\n" \
+            "Rub,,,2,Second,Text area\n"
+      import('Questionnaire', csv, **update)
+      expect(response).to have_http_status(:ok), response.body
+      rubric = Questionnaire.find_by(name: 'Rub')
+      expect(rubric.instruction_loc).to eq('http://x')
+      expect(rubric.items.order(:seq).map(&:txt)).to eq(['New text', 'Second'])
     end
   end
 

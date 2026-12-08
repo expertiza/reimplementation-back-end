@@ -24,6 +24,10 @@ module UserImportExport
       ]
     end
 
+    # Users are create-only: updating an existing account could change a more powerful
+    # user's password or role, so an import never touches existing accounts.
+    def import_duplicate_actions = [DataTransfer::SKIP]
+
     def export_fields = import_fields.select(&:exportable)
 
     # Super administrators see everyone, administrators their own users and their institution's,

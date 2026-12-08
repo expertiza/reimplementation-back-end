@@ -49,7 +49,7 @@ class ImportController < DataTransferController
   end
 
   def message_for(result)
-    counts = "#{result.created} created, #{result.skipped} skipped"
+    counts = "#{result.created} created, #{result.updated} updated, #{result.skipped} skipped"
     counts += ", #{result.users_created} new user accounts" if result.users_created.positive?
     return "Check only (nothing saved): #{counts}." if result.validate_only && result.errors.empty?
     return "Import complete: #{counts}." if result.errors.empty?

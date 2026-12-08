@@ -15,9 +15,7 @@ module DataTransfer
   # and whose records respond to export_rows(columns:) -> [[cell, ...], ...].
   class ImporterExporter
     FORMULA_PREFIX = /\A[=+\-@\t\r]/
-    DUPLICATE_ACTION = 'SkipRecordAction'
-
-    Result = Struct.new(:committed, :validate_only, :created, :skipped, :users_created,
+    Result = Struct.new(:committed, :validate_only, :created, :updated, :skipped, :users_created,
                         :errors, :ignored_columns, keyword_init: true) do
       def to_h
         super.merge(error_count: errors.size)
@@ -70,7 +68,7 @@ module DataTransfer
     # Field lists the frontend dialogs read.
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
-        available_actions_on_dup: [DUPLICATE_ACTION],
+        available_actions_on_dup: entity.import_duplicate_actions,
         supports_user_creation: entity.respond_to?(:supports_user_creation?) && entity.supports_user_creation?
       )
     end
@@ -99,7 +97,7 @@ module DataTransfer
     # Imports every row inside one transaction: if any row is invalid nothing is saved.
     # With +validate_only+ the rows are checked (and counted) but always rolled back.
     def import(io:, validate_only: false, dup_action: nil, **options)
-      validate_duplicate_action!(dup_action)
+      options[:dup_action] = duplicate_action(dup_action)
       file = CsvReader.new(io, fields: @entity.import_fields, **options.extract!(:use_headers, :ordered_fields)).read
       missing = missing_columns(file)
       return missing_columns_result(missing, validate_only, file.ignored) unless missing.empty?
@@ -123,8 +121,11 @@ module DataTransfer
 
     private
 
-    def validate_duplicate_action!(dup_action)
-      return if dup_action.blank? || dup_action == DUPLICATE_ACTION
+    # The chosen action, or the entity's default; entities may not offer every action.
+    def duplicate_action(dup_action)
+      allowed = @entity.import_duplicate_actions
+      return allowed.first if dup_action.blank?
+      return dup_action if allowed.include?(dup_action)
 
       raise ArgumentError, "Unknown duplicate action '#{dup_action}'"
     end
@@ -139,7 +140,7 @@ module DataTransfer
       errors = []
       users_before = User.count # to report how many accounts the import created
       ActiveRecord::Base.transaction do
-        # counts is keyed by what each row returned: :created, :skipped (or nil for a failed row)
+        # counts is keyed by what each row returned: :created, :updated, :skipped (nil if it failed)
         rows.each { |line, row| counts[import_row(row, line, errors, options)] += 1 }
         counts[:users_created] = User.count - users_before
         raise ActiveRecord::Rollback if validate_only || errors.any?
@@ -166,13 +167,13 @@ module DataTransfer
       # A preview keeps its counts: they show what would happen.
       saved = ->(key) { failed ? 0 : counts[key] }
       Result.new(committed: !validate_only && errors.empty?, validate_only: validate_only,
-                 created: saved.call(:created), skipped: counts[:skipped],
+                 created: saved.call(:created), updated: saved.call(:updated), skipped: counts[:skipped],
                  users_created: saved.call(:users_created), errors: errors, ignored_columns: ignored)
     end
 
     def missing_columns_result(missing, validate_only, ignored)
       errors = missing.map { |f| { row: nil, field: f.key, message: "missing required column '#{f.key}'" } }
-      Result.new(committed: false, validate_only: validate_only, created: 0, skipped: 0, users_created: 0,
+      Result.new(committed: false, validate_only: validate_only, created: 0, updated: 0, skipped: 0, users_created: 0,
                  errors: errors, ignored_columns: ignored)
     end
 

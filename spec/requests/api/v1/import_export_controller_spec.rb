@@ -45,7 +45,7 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
           expect(json).to include('mandatory_fields' => ['username'], 'supports_user_creation' => true,
                                   'external_fields' => %w[name email role parent email_on_review
                                                           email_on_submission institution])
-          expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction])
+          expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction UpdateExistingRecordAction])
 
           get export_path, headers: headers_for(owner)
           expect(json).to include('mandatory_fields' => ['username'],
@@ -111,13 +111,19 @@ create_missing_users: 'true')
           expect(json).to include('created' => 0, 'skipped' => 1)
         end
 
-        it 'leaves an existing participant unchanged and rejects other duplicate actions' do
+        it 'skips an existing participant by default and updates it with UpdateExistingRecordAction' do
           post_import(owner, "username,can_submit\nalice,true\n")
           post_import(owner, "username,can_submit\nalice,false\n")
           expect(json).to include('skipped' => 1)
-          expect(enrolled.first.can_submit).to be true
+          expect(enrolled.reload.first.can_submit).to be true
 
-          post_import(owner, "username\nalice\n", dup_action: 'UpdateExistingRecordAction')
+          post_import(owner, "username,can_submit\nalice,false\n", dup_action: 'UpdateExistingRecordAction')
+          expect(json).to include('updated' => 1, 'created' => 0)
+          expect(enrolled.reload.first.can_submit).to be false
+        end
+
+        it 'rejects an unknown duplicate action' do
+          post_import(owner, "username\nalice\n", dup_action: 'DeleteEverything')
           expect(response).to have_http_status(:unprocessable_entity)
         end
 

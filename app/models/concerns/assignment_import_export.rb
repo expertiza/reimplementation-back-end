@@ -30,24 +30,24 @@ module AssignmentImportExport
     end
 
     # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, destination:, **)
+    def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
-      return DataTransfer::Plan.new(:skip) if destination.assignments.exists?(name: name)
 
       values = coerce(row, strings: %w[directory_path spec_location], booleans: BOOLEAN_COLUMNS,
                            integers: INTEGER_COLUMNS)
+      existing = destination.assignments.find_by(name: name)
+      return duplicate_plan(existing, values, dup_action) if existing
+
       DataTransfer::Plan.new(:create, attributes: values.merge(name: name, course_id: destination.id,
                                                                instructor_id: destination.instructor_id))
     end
 
-    # Creates the assignment inside the course. Returns :created or :skipped.
+    # Creates the assignment inside the course, or updates an existing one.
+    # Returns :created, :updated or :skipped.
     def create_from_import!(row, destination:, **options)
       plan = prepare_import(row, destination: destination, **options)
-      return :skipped if plan.action == :skip
-
-      create!(plan.data[:attributes])
-      :created
+      run_plan(plan) { create!(plan.data[:attributes]) }
     end
   end
 

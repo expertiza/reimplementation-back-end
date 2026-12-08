@@ -4,6 +4,10 @@
 # importable entity (participants, teams, topics, questionnaires) supplies its own
 # fields, validation and row mapping through a model mixin (see app/models/concerns).
 module DataTransfer
+  # What to do with a row that matches an existing record (sent by the import dialog).
+  SKIP = 'SkipRecordAction'
+  UPDATE = 'UpdateExistingRecordAction'
+
   # The class named in the URL is not an importable entity.
   class UnsupportedClass < StandardError; end
 
