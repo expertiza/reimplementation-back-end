@@ -355,4 +355,216 @@ RSpec.describe 'StudentReview API', type: :request do
       end
     end
   end
+
+  # -------------------------------------------------------------------------
+  # GET /assignments/:assignment_id/student_review/:mapping_id/list_submitted_artifacts
+  # -------------------------------------------------------------------------
+  path '/assignments/{assignment_id}/student_review/{mapping_id}/list_submitted_artifacts' do
+    get "List one folder of the reviewee team's uploads" do
+      tags 'StudentReview'
+      produces 'application/json'
+      parameter name: :assignment_id, in: :path,   type: :integer, required: true
+      parameter name: :mapping_id,    in: :path,   type: :integer, required: true
+      parameter name: 'folder[name]', in: :query,  type: :string
+      parameter name: 'Authorization', in: :header, type: :string
+
+      let!(:mapping) do
+        ReviewResponseMap.create!(
+          reviewer_id: participant.id,
+          reviewee_id: reviewee_team.id,
+          reviewed_object_id: assignment.id
+        )
+      end
+      let(:assignment_id) { assignment.id }
+      let(:mapping_id)    { mapping.id }
+      let(:'folder[name]') { '/' }
+      let(:upload_dir)    { Dir.mktmpdir }
+
+      before do
+        reviewee_team.update!(directory_num: 0, submitted_hyperlinks: ['https://example.com/work'].to_yaml)
+        allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(upload_dir)
+        FileUtils.mkdir_p(File.join(upload_dir, 'docs'))
+        File.write(File.join(upload_dir, 'report.txt'), 'content')
+      end
+
+      after { FileUtils.remove_entry(upload_dir) if Dir.exist?(upload_dir) }
+
+      response '200', "lists the reviewee team's files, folders and hyperlinks" do
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['current_folder']).to eq('/')
+          expect(data['files'].map { |f| f['name'] }).to eq(['report.txt'])
+          expect(data['folders'].map { |f| f['name'] }).to eq(['docs'])
+          expect(data['hyperlinks']).to eq(['https://example.com/work'])
+        end
+      end
+
+      response '200', 'lists nothing when the reviewee team has not uploaded anything' do
+        before { reviewee_team.update!(directory_num: nil) }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['files']).to eq([])
+          expect(data['folders']).to eq([])
+          expect(reviewee_team.reload.directory_num).to be_nil
+        end
+      end
+
+      response '400', 'path is a file, not a folder' do
+        let(:'folder[name]') { '/report.txt' }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['error']).to eq('The specified path is not a directory.')
+        end
+      end
+
+      response '404', 'mapping not found for this assignment' do
+        let(:mapping_id) { 99_999 }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['error']).to eq('No review found with that ID for this assignment.')
+        end
+      end
+
+      response '403', "student who is not the reviewer cannot list the reviewee's files" do
+        let!(:other_student) do
+          User.create!(
+            username: 'sr_files_other',
+            password_digest: 'password',
+            role_id: @roles[:student].id,
+            name: 'Other Student',
+            email: 'sr_files_other@example.com'
+          )
+        end
+        let!(:other_participant) do
+          AssignmentParticipant.create!(
+            user_id: other_student.id, parent_id: assignment.id, handle: other_student.username
+          )
+        end
+        let(:token) { JsonWebToken.encode({ id: other_student.id }) }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['error']).to eq('You are not the author of this review.')
+        end
+      end
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # GET /assignments/:assignment_id/student_review/:mapping_id/download
+  # -------------------------------------------------------------------------
+  path '/assignments/{assignment_id}/student_review/{mapping_id}/download' do
+    get "Download one of the reviewee team's uploaded files" do
+      tags 'StudentReview'
+      produces 'application/octet-stream'
+      parameter name: :assignment_id, in: :path, type: :integer, required: true
+      parameter name: :mapping_id, in: :path, type: :integer, required: true
+      parameter name: 'current_folder[name]', in: :query, type: :string
+      parameter name: :download, in: :query, type: :string, required: true
+      parameter name: 'Authorization', in: :header, type: :string
+
+      let!(:mapping) do
+        ReviewResponseMap.create!(
+          reviewer_id: participant.id,
+          reviewee_id: reviewee_team.id,
+          reviewed_object_id: assignment.id
+        )
+      end
+      let(:assignment_id) { assignment.id }
+      let(:mapping_id)    { mapping.id }
+      let(:'current_folder[name]') { '/' }
+      let(:download) { 'report.txt' }
+      # The reviewee team's folder sits next to another team's folder, like on the server
+      let(:assignment_dir) { Dir.mktmpdir }
+      let(:team_dir) { File.join(assignment_dir, '0') }
+
+      before do
+        reviewee_team.update!(directory_num: 0)
+        allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(team_dir)
+        FileUtils.mkdir_p(File.join(team_dir, 'docs'))
+        File.write(File.join(team_dir, 'report.txt'), 'reviewee work')
+        FileUtils.mkdir_p(File.join(assignment_dir, '1'))
+        File.write(File.join(assignment_dir, '1', 'secret.txt'), 'other team')
+      end
+
+      after { FileUtils.remove_entry(assignment_dir) if Dir.exist?(assignment_dir) }
+
+      response '200', "sends the reviewee team's file" do
+        run_test! do |response|
+          expect(response.body).to eq('reviewee work')
+        end
+      end
+
+      response '400', 'folder name missing' do
+        let(:'current_folder[name]') { '' }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
+        end
+      end
+
+      response '400', 'file name missing' do
+        let(:download) { '' }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to eq('File name is required.')
+        end
+      end
+
+      response '404', 'file does not exist' do
+        let(:download) { 'missing.txt' }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to eq("File 'missing.txt' does not exist.")
+        end
+      end
+
+      response '404', 'a folder cannot be downloaded' do
+        let(:download) { 'docs' }
+
+        run_test!
+      end
+
+      response '404', "cannot reach another team's file with ../" do
+        let(:download) { '../1/secret.txt' }
+
+        run_test! do |response|
+          expect(response.body).not_to include('other team')
+        end
+      end
+
+      response '404', 'mapping not found for this assignment' do
+        let(:mapping_id) { 99_999 }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to eq('No review found with that ID for this assignment.')
+        end
+      end
+
+      response '403', "student who is not the reviewer cannot download the reviewee's files" do
+        let!(:other_student) do
+          User.create!(
+            username: 'sr_download_other',
+            password_digest: 'password',
+            role_id: @roles[:student].id,
+            name: 'Other Student',
+            email: 'sr_download_other@example.com'
+          )
+        end
+        let!(:other_participant) do
+          AssignmentParticipant.create!(
+            user_id: other_student.id, parent_id: assignment.id, handle: other_student.username
+          )
+        end
+        let(:token) { JsonWebToken.encode({ id: other_student.id }) }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to eq('You are not the author of this review.')
+        end
+      end
+    end
+  end
 end
