@@ -5,7 +5,7 @@
 # are skipped, so an import can never change or take over an existing account.
 module UserImportExport
   extend ActiveSupport::Concern
-  include Transferable
+  include DataTransfer
 
   FLAGS = %w[email_on_review email_on_submission email_on_review_of_review copy_of_emails].freeze
 

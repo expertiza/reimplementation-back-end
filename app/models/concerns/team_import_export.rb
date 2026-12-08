@@ -4,7 +4,7 @@
 # say which). A team's members are the usernames of existing participants, separated by ';'.
 module TeamImportExport
   extend ActiveSupport::Concern
-  include Transferable
+  include DataTransfer
 
   MEMBER_SEPARATOR = /\s*;\s*/
 

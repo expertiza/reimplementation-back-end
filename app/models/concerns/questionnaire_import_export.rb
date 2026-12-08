@@ -7,8 +7,9 @@
 # becomes its owner. A questionnaire that already exists is skipped together with its rows.
 module QuestionnaireImportExport
   extend ActiveSupport::Concern
-  include Transferable
-  include QuestionnaireItemRows
+  include DataTransfer
+
+  ITEM_COLUMNS = %w[seq txt item_type weight size alternatives break_before min_label max_label].freeze
 
   class_methods do
     include DataTransfer::Coercion
@@ -45,7 +46,7 @@ module QuestionnaireImportExport
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
 
-      item = item_attributes(row)
+      item = Item.import_attributes(row)
       # +state+ holds the questionnaires already handled earlier in this same file, by name:
       # their other rows just add (or update) a question.
       return DataTransfer::Plan.new(:add_item, item: item) if state[name]
@@ -97,6 +98,19 @@ module QuestionnaireImportExport
     end
 
     # "Review" and "Review Questionnaire" both mean ReviewQuestionnaire.
+    # Adds the question, or (when updating) changes the one at the same position (seq).
+    # Returns :created, :updated, or nil when the row has no question.
+    def save_item(questionnaire, attributes, dup_action)
+      return nil unless attributes
+
+      existing = dup_action == DataTransfer::UPDATE && attributes[:seq] &&
+                 questionnaire.items.find_by(seq: attributes[:seq])
+      return update_record!(existing, attributes) if existing
+
+      questionnaire.items.create!(attributes)
+      :created
+    end
+
     def normalized_type(raw)
       type = raw.to_s.delete(' ')
       type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
@@ -112,7 +126,7 @@ module QuestionnaireImportExport
     sorted = items.sort_by { |i| [i.seq.to_i, i.id] }
     # [nil] gives one row with empty question columns when there are no questions
     (sorted.presence || [nil]).map do |item|
-      columns.map { |key| QuestionnaireItemRows::ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
+      columns.map { |key| ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
     end
   end
 end

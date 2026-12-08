@@ -5,7 +5,7 @@
 # AssignmentParticipant and CourseParticipant each say which destination they belong to.
 module ParticipantImportExport
   extend ActiveSupport::Concern
-  include Transferable
+  include DataTransfer
 
   PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 

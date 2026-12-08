@@ -4,7 +4,7 @@
 # that course and to its instructor.
 module AssignmentImportExport
   extend ActiveSupport::Concern
-  include Transferable
+  include DataTransfer
 
   BOOLEAN_COLUMNS = %w[private has_teams has_topics require_quiz staggered_deadline allow_suggestions].freeze
   INTEGER_COLUMNS = %w[max_team_size num_reviews num_reviewers rounds_of_reviews].freeze

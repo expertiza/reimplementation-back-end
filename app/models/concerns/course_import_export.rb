@@ -4,7 +4,7 @@
 # (optional `instructor` column) another instructor the importer may act for.
 module CourseImportExport
   extend ActiveSupport::Concern
-  include Transferable
+  include DataTransfer
 
   class_methods do
     include DataTransfer::Coercion
