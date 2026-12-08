@@ -45,6 +45,9 @@ module QuestionnaireImportExport
     def prepare_import(row, user:, state: {}, **)
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
+      # +state+ holds the questionnaires created earlier in this same file, by name.
+      # One that exists from before the import is skipped; one created by an earlier row
+      # just gets another question.
       return DataTransfer::Plan.new(:skip) if state[name].nil? && exists?(name: name, instructor_id: user.id)
 
       item = item_attributes(row)
@@ -63,7 +66,7 @@ module QuestionnaireImportExport
         type = plan.data[:attributes][:questionnaire_type]
         state[plan.data[:name]] = type.constantize.create!(plan.data[:attributes])
       end
-      add_item(state[row['name']], plan.data[:item])
+      add_item(state[row['name']], plan.data[:item]) # nil when the row has no question
       :created
     end
 
@@ -77,6 +80,7 @@ module QuestionnaireImportExport
         .merge(name: name, instructor_id: user.id, questionnaire_type: type)
     end
 
+    # "Review" and "Review Questionnaire" both mean ReviewQuestionnaire.
     def normalized_type(raw)
       type = raw.to_s.delete(' ')
       type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
@@ -112,6 +116,7 @@ module QuestionnaireImportExport
   # One CSV row per question (a questionnaire without questions gives one row).
   def export_rows(columns:)
     sorted = items.sort_by { |i| [i.seq.to_i, i.id] }
+    # [nil] gives one row with empty question columns when there are no questions
     (sorted.presence || [nil]).map do |item|
       columns.map { |key| ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
     end

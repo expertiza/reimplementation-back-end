@@ -33,6 +33,7 @@ module TeamImportExport
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
       return DataTransfer::Plan.new(:skip) if exists?(parent_id: destination.id, name: name)
 
+      # "amy; bob" -> ["amy", "bob"]; each name must belong to an existing user
       usernames = row['members'].to_s.split(MEMBER_SEPARATOR).reject(&:empty?)
       DataTransfer::Plan.new(:create, name: name, users: usernames.map { |u| find_member(u) })
     end

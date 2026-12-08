@@ -50,6 +50,7 @@ module ParticipantImportExport
 
       attrs = import_attributes(row)
       user = User.find_by(username: username)
+      # Unknown username: build (not save) a new account, but only if the user opted in.
       user ||= new_user_for(row, username, destination, create_missing_users)
       return DataTransfer::Plan.new(:skip) if user.persisted? && exists?(parent_id: destination.id, user_id: user.id)
 
@@ -61,9 +62,9 @@ module ParticipantImportExport
       plan = prepare_import(row, destination: destination, **options)
       return :skipped if plan.action == :skip
 
-      plan.data[:user].save! if plan.data[:user].new_record?
+      plan.data[:user].save! if plan.data[:user].new_record? # the new account, if there is one
       participant, created = enroll(parent_id: destination.id, user: plan.data[:user])
-      return :skipped unless created
+      return :skipped unless created # enroll found an existing participant, so leave it alone
 
       participant.update!(plan.data[:attrs]) if plan.data[:attrs].any?
       :created

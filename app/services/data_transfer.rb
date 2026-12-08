@@ -18,6 +18,7 @@ module DataTransfer
   Plan = Struct.new(:action, :data)
 
   # Ids of the instructors whose records +user+ may see or act for; nil means everyone.
+  # Used to filter courses and questionnaires by owner.
   def self.visible_owner_ids(user)
     return nil if user.role.name == 'Super Administrator'
 

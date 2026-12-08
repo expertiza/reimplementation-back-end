@@ -104,7 +104,7 @@ module DataTransfer
       missing = missing_columns(file)
       return missing_columns_result(missing, validate_only, file.ignored) unless missing.empty?
 
-      @state = {}
+      @state = {} # fresh per import: rows of one file may refer to each other, files must not
       counts, errors = save_rows(file.rows, validate_only, options)
       build_result(counts, errors, file.ignored, validate_only)
     end
@@ -137,8 +137,9 @@ module DataTransfer
     def save_rows(rows, validate_only, options)
       counts = Hash.new(0)
       errors = []
-      users_before = User.count
+      users_before = User.count # to report how many accounts the import created
       ActiveRecord::Base.transaction do
+        # counts is keyed by what each row returned: :created, :skipped (or nil for a failed row)
         rows.each { |line, row| counts[import_row(row, line, errors, options)] += 1 }
         counts[:users_created] = User.count - users_before
         raise ActiveRecord::Rollback if validate_only || errors.any?
@@ -161,6 +162,8 @@ module DataTransfer
 
     def build_result(counts, errors, ignored, validate_only)
       failed = errors.any? && !validate_only
+      # After a failed import everything was rolled back, so report zero created.
+      # A preview keeps its counts: they show what would happen.
       saved = ->(key) { failed ? 0 : counts[key] }
       Result.new(committed: !validate_only && errors.empty?, validate_only: validate_only,
                  created: saved.call(:created), skipped: counts[:skipped],

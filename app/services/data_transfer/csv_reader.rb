@@ -26,10 +26,11 @@ module DataTransfer
 
     def read
       table = read_table
-      header = @use_headers ? table.shift : nil
+      header = @use_headers ? table.shift : nil # first row, removed from the data rows
       raise FileError, "Too many rows (maximum #{MAX_ROWS})" if table.size > MAX_ROWS
 
       mapping, ignored = column_mapping(header)
+      # Turn each row of cells into {field_key => text}, using the column positions found above.
       rows = table.map { |line, cells| [line, mapping.to_h { |i, key| [key, cells[i]&.strip] }] }
       Contents.new(mapping.values, rows, ignored)
     end
@@ -43,6 +44,8 @@ module DataTransfer
       csv.each_with_object([]) do |cells, table|
         next if cells.empty? # blank line
 
+        # lineno is the line where the record ENDS; subtract the line breaks inside quoted
+        # cells to get the line where it starts.
         table << [csv.lineno - cells.sum { |c| c.to_s.count("\n") }, cells]
       end
     rescue CSV::MalformedCSVError => e

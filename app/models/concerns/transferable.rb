@@ -31,6 +31,7 @@ module Transferable
 
     private
 
+    # No destination: a minimum role is enough. With one: the user must manage it.
     def transfer_allowed?(policy, destination)
       return policy.at_least?(import_min_role) if import_destination_model.nil?
 

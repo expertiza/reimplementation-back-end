@@ -29,7 +29,7 @@ module UserImportExport
     # Super administrators see everyone, administrators their own users and their institution's,
     # everyone else only the users they created (and themselves).
     def export_scope(user:, **)
-      users = if super_admin?(user)
+      users = if super_admin?(user) # .or() combines the conditions: created by me, same institution, or me
                 all
               elsif administrator?(user)
                 where(parent_id: user.id).or(where(institution_id: user.institution_id)).or(where(id: user.id))
@@ -43,6 +43,7 @@ module UserImportExport
     def prepare_import(row, user:, **)
       username = row['username'].to_s
       raise DataTransfer::RowError.new('is required', field: 'username') if username.empty?
+      # An existing username is never changed, so an import cannot take over an account.
       return DataTransfer::Plan.new(:skip) if exists?(username: username)
 
       %w[name email].each do |column|

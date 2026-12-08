@@ -38,6 +38,7 @@ class AccessPolicy
 
   def manages_as_admin?(resource)
     owner = owner_of(resource)
+    # "descendant": the instructor was created by this admin, or by someone the admin created
     owner.present? && (owner.id == user.id || user.recursively_parent_of(owner))
   end
 
