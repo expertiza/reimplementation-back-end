@@ -220,7 +220,7 @@ module Authorization
   def current_user_can_manage?(resource)
     return false unless user_logged_in?
 
-    AccessPolicy.new(current_user).can_manage?(resource)
+    current_user.can_manage?(resource)
   end
 
   def current_user_has_all_heatgrid_data_privileges?(assignment)

@@ -22,14 +22,13 @@ module Transferable
 
     # Teaching assistants may read a course's data but not import into it.
     def import_allowed?(user:, destination: nil)
-      policy = AccessPolicy.new(user)
-      return false if destination.is_a?(Course) && policy.teaching_assistant?
+      return false if destination.is_a?(Course) && user.teaching_assistant?
 
-      transfer_allowed?(policy, destination)
+      transfer_allowed?(user, destination)
     end
 
     def export_allowed?(user:, destination: nil)
-      transfer_allowed?(AccessPolicy.new(user), destination)
+      transfer_allowed?(user, destination)
     end
 
     private
@@ -61,10 +60,10 @@ module Transferable
     end
 
     # No destination: a minimum role is enough. With one: the user must manage it.
-    def transfer_allowed?(policy, destination)
-      return policy.at_least?(import_min_role) if import_destination_model.nil?
+    def transfer_allowed?(user, destination)
+      return user.at_least?(import_min_role) if import_destination_model.nil?
 
-      policy.can_transfer?(destination)
+      user.can_transfer?(destination)
     end
   end
 end

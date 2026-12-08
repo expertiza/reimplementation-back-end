@@ -2,6 +2,7 @@
 
 class User < ApplicationRecord
   include UserImportExport
+  include UserAccess
   has_secure_password
   after_initialize :set_defaults
 
