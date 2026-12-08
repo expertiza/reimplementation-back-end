@@ -251,7 +251,11 @@ class SubmittedContentController < ApplicationController
     # Listing is read-only: the directory number and folders are created by submit_file and folder_action
     full_path = team_folder_path(team, folder_path)
 
-    # Nothing has been uploaded to this folder yet
+    # Either the team has no directory number yet (no file has been
+    # uploaded and no folder created, so team_folder_path returns nil), or the requested
+    # folder does not exist on disk. Return an empty listing rather than an error, and
+    # still include the hyperlinks: they are stored on the team record, not on disk, so a
+    # team can have hyperlinks without any uploaded files.
     unless full_path && File.exist?(full_path)
       return render json: { current_folder: folder_path, files: [], folders: [], hyperlinks: team.hyperlinks },
                     status: :ok
