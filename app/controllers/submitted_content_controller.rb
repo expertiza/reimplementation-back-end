@@ -240,7 +240,7 @@ class SubmittedContentController < ApplicationController
   end
 
   # GET /submitted_content/list_submitted_artifacts
-  # Lists the files and folders in one folder of the participant's team submission, plus its hyperlinks
+  # Lists the files and folders in the participant's submission folder, plus its hyperlinks
   def list_submitted_artifacts
     team = participant_team
 
