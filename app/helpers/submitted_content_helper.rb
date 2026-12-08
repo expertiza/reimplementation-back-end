@@ -281,7 +281,7 @@ module SubmittedContentHelper
     folder == '/' ? base_path : File.join(base_path, folder)
   end
 
-  # Collects the files and folders directly inside an existing directory, sorted by name.
+  # Lists the files and folders within a directory, sorted by name.
   def folder_entries(full_path)
     files = []
     folders = []
