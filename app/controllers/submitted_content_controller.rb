@@ -6,8 +6,8 @@ class SubmittedContentController < ApplicationController
   MAX_FILE_SIZE_MB = 5
 
   before_action :set_submission_record, only: [:show]
-  before_action :set_participant, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_files]
-  before_action :ensure_participant_team, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_files]
+  before_action :set_participant, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_submitted_artifacts]
+  before_action :ensure_participant_team, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_submitted_artifacts]
 
   # GET /submitted_content
   # Retrieves all submission records from the database
@@ -239,9 +239,9 @@ class SubmittedContentController < ApplicationController
     send_file(path, disposition: 'inline')
   end
 
-  # GET /submitted_content/list_files
-  # Lists all files and directories in the participant's submission folder
-  def list_files
+  # GET /submitted_content/list_submitted_artifacts
+  # Lists the files and folders in one folder of the participant's team submission, plus its hyperlinks
+  def list_submitted_artifacts
     team = participant_team
 
     # Get the folder path from params, default to root

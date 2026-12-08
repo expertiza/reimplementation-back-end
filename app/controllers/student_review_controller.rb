@@ -64,8 +64,8 @@ class StudentReviewController < ApplicationController
 
   # List folder contents of the reviewee team's uploads, plus its hyperlinks, so the reviewer can see
   # the work under review.
-  # GET /assignments/:assignment_id/student_review/:mapping_id/list_files
-  def list_files
+  # GET /assignments/:assignment_id/student_review/:mapping_id/list_submitted_artifacts
+  def list_submitted_artifacts
     mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
     unless mapping
       return render json: { error: 'No review found with that ID for this assignment.' },

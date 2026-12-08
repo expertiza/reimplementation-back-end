@@ -1054,7 +1054,7 @@ RSpec.describe 'Submitted Content API', type: :request do
     end
   end
 
-  path '/submitted_content/list_files' do
+  path '/submitted_content/list_submitted_artifacts' do
     get('list files and hyperlinks') do
       tags 'SubmittedContent'
       produces 'application/json'
@@ -1215,7 +1215,7 @@ RSpec.describe 'Submitted Content API', type: :request do
     end
 
     it 'lists files (GET)' do
-      get '/submitted_content/list_files',
+      get '/submitted_content/list_submitted_artifacts',
           params: { id: participant.id, folder: { name: '/' } },
           headers: auth_headers_student
       expect(response).to have_http_status(:ok)
@@ -1223,7 +1223,7 @@ RSpec.describe 'Submitted Content API', type: :request do
 
     it 'lists nothing without assigning a directory number when the team has none (GET)' do
       expect(team).not_to receive(:set_team_directory_num)
-      get '/submitted_content/list_files',
+      get '/submitted_content/list_submitted_artifacts',
           params: { id: participant.id, folder: { name: '/' } },
           headers: auth_headers_student
       expect(response).to have_http_status(:ok)
@@ -1235,7 +1235,7 @@ RSpec.describe 'Submitted Content API', type: :request do
       dir = Dir.mktmpdir
       allow(team).to receive(:directory_num).and_return(0)
       allow(team).to receive(:path).and_return(dir)
-      get '/submitted_content/list_files',
+      get '/submitted_content/list_submitted_artifacts',
           params: { id: participant.id, folder: { name: '/missing' } },
           headers: auth_headers_student
       expect(response).to have_http_status(:ok)

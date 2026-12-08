@@ -357,9 +357,9 @@ RSpec.describe 'StudentReview API', type: :request do
   end
 
   # -------------------------------------------------------------------------
-  # GET /assignments/:assignment_id/student_review/:mapping_id/list_files
+  # GET /assignments/:assignment_id/student_review/:mapping_id/list_submitted_artifacts
   # -------------------------------------------------------------------------
-  path '/assignments/{assignment_id}/student_review/{mapping_id}/list_files' do
+  path '/assignments/{assignment_id}/student_review/{mapping_id}/list_submitted_artifacts' do
     get "List one folder of the reviewee team's uploads" do
       tags 'StudentReview'
       produces 'application/json'
