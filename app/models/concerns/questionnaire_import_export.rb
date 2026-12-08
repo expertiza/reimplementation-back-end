@@ -12,8 +12,6 @@ module QuestionnaireImportExport
   ITEM_COLUMNS = %w[seq txt item_type weight size alternatives break_before min_label max_label].freeze
 
   class_methods do
-    include DataTransfer::Coercion
-
     def import_fields
       @import_fields ||= [
         DataTransfer::Field.build(:name, label: 'Name', required: true),
@@ -86,14 +84,15 @@ module QuestionnaireImportExport
 
     # An update only changes the columns the row provides (the type of a questionnaire never changes).
     def update_attributes_for(row)
-      coerce(row, strings: %w[instruction_loc], booleans: %w[private], integers: %w[min_item_score max_item_score])
+      DataTransfer.attributes_from_row(row, strings: %w[instruction_loc], booleans: %w[private],
+                                            integers: %w[min_item_score max_item_score])
     end
 
     def attributes_for(row, name, user)
       type = normalized_type(row['questionnaire_type'])
       { min_item_score: 0, max_item_score: 5 }
-        .merge(coerce(row, strings: %w[instruction_loc], booleans: %w[private],
-                           integers: %w[min_item_score max_item_score]))
+        .merge(DataTransfer.attributes_from_row(row, strings: %w[instruction_loc], booleans: %w[private],
+                                                     integers: %w[min_item_score max_item_score]))
         .merge(name: name, instructor_id: user.id, questionnaire_type: type)
     end
 

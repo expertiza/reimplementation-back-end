@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class CourseTeam < Team
+  # CSV import/export: these teams belong to a course, so the request must pass course_id.
   def self.import_destination_model = Course
 
   #Each course team must belong to a course

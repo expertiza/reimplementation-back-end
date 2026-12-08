@@ -5,7 +5,7 @@ require 'csv'
 # CSV import and export, all in this one file. The parts, top to bottom:
 #   Entity defaults (class_methods)  - permissions and duplicate handling every entity includes
 #   constants, errors, Plan          - small shared vocabulary
-#   Field, Coercion                  - how entities declare and parse columns
+#   Field, attributes_from_row       - how entities declare columns and convert a row's text
 #   CsvReader                        - reads and checks the uploaded file
 #   ImporterExporter                 - the one generic importer/exporter
 # Every importable entity (participants, teams, topics, ...) supplies its own fields,
@@ -139,47 +139,41 @@ module DataTransfer
 
   # Turns raw CSV strings into typed attribute hashes, raising RowError (with the
   # offending field) when a value cannot be understood. Entities +extend+ this.
-  module Coercion
-    BOOLEANS = {
-      'true' => true, '1' => true, 'yes' => true, 'y' => true,
-      'false' => false, '0' => false, 'no' => false, 'n' => false
-    }.freeze
+  # Turns one CSV row (all cells are text) into the attributes hash a model can save:
+  # +strings+ are kept as text, +booleans+ become true/false ("yes", "no", "1", "0", ...)
+  # and +integers+ become numbers. Blank cells are left out so the model's defaults apply;
+  # a value that cannot be converted raises a RowError naming its column.
+  def self.attributes_from_row(row, strings: [], booleans: [], integers: [])
+    text = row.slice(*strings.map(&:to_s)).select { |_, v| v.present? }.symbolize_keys
+    text.merge(convert_columns(row, booleans) { |v, col| to_boolean(v, col) })
+        .merge(convert_columns(row, integers) { |v, col| to_integer(v, col) })
+  end
 
-    private
+  BOOLEANS = {
+    'true' => true, '1' => true, 'yes' => true, 'y' => true,
+    'false' => false, '0' => false, 'no' => false, 'n' => false
+  }.freeze
 
-    def parse_bool(raw, field)
-      return nil if raw.blank?
-
-      BOOLEANS.fetch(raw.to_s.strip.downcase) do
-        raise RowError.new("must be true or false, got '#{raw}'", field: field)
-      end
-    end
-
-    def parse_int(raw, field)
-      return nil if raw.blank?
-
-      Integer(raw.to_s.strip, 10)
-    rescue ArgumentError
-      raise RowError.new("must be a whole number, got '#{raw}'", field: field)
-    end
-
-    # Builds {attr => value} for the listed fields that are present in the row.
-    def coerce(row, booleans: [], integers: [], strings: [])
-      # Plain text columns are kept as they are (blank ones are left out so model defaults apply);
-      # booleans and integers are converted below.
-      out = row.slice(*strings.map(&:to_s)).select { |_, v| v.present? }.symbolize_keys
-      out.merge(typed(row, booleans) { |v, k| parse_bool(v, k) })
-         .merge(typed(row, integers) { |v, k| parse_int(v, k) })
-    end
-
-    # Converts the +keys+ columns with the given block, leaving out blank cells.
-    def typed(row, keys)
-      keys.each_with_object({}) do |k, out|
-        value = yield(row[k.to_s], k.to_s)
-        out[k.to_sym] = value unless value.nil?
-      end
+  def self.to_boolean(raw, column)
+    BOOLEANS.fetch(raw.to_s.strip.downcase) do
+      raise RowError.new("must be true or false, got '#{raw}'", field: column)
     end
   end
+
+  def self.to_integer(raw, column)
+    Integer(raw.to_s.strip, 10)
+  rescue ArgumentError
+    raise RowError.new("must be a whole number, got '#{raw}'", field: column)
+  end
+
+  # Applies the block to each listed column that has a value, as {column_symbol => converted}.
+  def self.convert_columns(row, columns)
+    columns.each_with_object({}) do |column, out|
+      raw = row[column.to_s]
+      out[column.to_sym] = yield(raw, column.to_s) if raw.present?
+    end
+  end
+  private_class_method :to_boolean, :to_integer, :convert_columns
 
   # Reads an uploaded CSV: size and row limits, UTF-8, header matching and real line
   # numbers. It knows the entity's fields but nothing about what a row means.

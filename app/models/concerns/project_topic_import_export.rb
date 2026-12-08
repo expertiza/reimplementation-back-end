@@ -7,8 +7,6 @@ module ProjectTopicImportExport
   include DataTransfer
 
   class_methods do
-    include DataTransfer::Coercion
-
     def import_destination_model = Assignment
 
     def import_fields
@@ -34,8 +32,8 @@ module ProjectTopicImportExport
       name = row['topic_name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'topic_name') if name.empty?
 
-      values = coerce(row, strings: %w[topic_identifier category description link],
-                           integers: %w[max_choosers micropayment]).merge(topic_name: name)
+      values = DataTransfer.attributes_from_row(row, strings: %w[topic_identifier category description link],
+                                                     integers: %w[max_choosers micropayment]).merge(topic_name: name)
       existing = existing_topic(row, destination, name)
       return duplicate_plan(existing, values, dup_action) if existing
 

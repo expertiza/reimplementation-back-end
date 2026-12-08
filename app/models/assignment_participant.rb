@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class AssignmentParticipant < Participant
+  # CSV import/export: these participants belong to an assignment, so the request must pass assignment_id.
   def self.import_destination_model = Assignment
 
   has_many :sent_invitations, class_name: 'Invitation', foreign_key: 'from_id'

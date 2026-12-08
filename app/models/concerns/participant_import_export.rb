@@ -10,8 +10,6 @@ module ParticipantImportExport
   PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 
   class_methods do
-    include DataTransfer::Coercion
-
     # The assignment or course the participants are imported into / exported from.
     def import_destination_model
       raise NotImplementedError, 'call this on AssignmentParticipant or CourseParticipant'
@@ -74,7 +72,7 @@ module ParticipantImportExport
     private
 
     def import_attributes(row)
-      coerce(row, strings: %w[handle], booleans: PERMISSIONS)
+      DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
     end
 
     # New accounts are students under the destination's instructor and institution, with a

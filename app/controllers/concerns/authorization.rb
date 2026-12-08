@@ -220,6 +220,8 @@ module Authorization
   def current_user_can_manage?(resource)
     return false unless user_logged_in?
 
+    # The role rules live on User#can_manage? so models (e.g. CSV import/export permissions)
+    # and controllers share one implementation instead of each keeping a copy.
     current_user.can_manage?(resource)
   end
 

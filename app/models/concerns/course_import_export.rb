@@ -7,8 +7,6 @@ module CourseImportExport
   include DataTransfer
 
   class_methods do
-    include DataTransfer::Coercion
-
     def import_fields
       @import_fields ||= [
         DataTransfer::Field.build(:name, label: 'Name', required: true),
@@ -49,13 +47,13 @@ module CourseImportExport
 
     # An update only changes the columns the row provides.
     def update_attributes_for(row)
-      values = coerce(row, strings: %w[directory_path info], booleans: %w[private])
+      values = DataTransfer.attributes_from_row(row, strings: %w[directory_path info], booleans: %w[private])
       values[:institution_id] = institution_id_for(row['institution'], nil) if row['institution'].present?
       values
     end
 
     def attributes_for(row, name, owner)
-      values = coerce(row, strings: %w[directory_path info], booleans: %w[private])
+      values = DataTransfer.attributes_from_row(row, strings: %w[directory_path info], booleans: %w[private])
       values[:directory_path] ||= name.parameterize(separator: '_')
       values.merge(name: name, instructor_id: owner.id, institution_id: institution_id_for(row['institution'], owner))
     end

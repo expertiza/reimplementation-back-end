@@ -10,8 +10,6 @@ module AssignmentImportExport
   INTEGER_COLUMNS = %w[max_team_size num_reviews num_reviewers rounds_of_reviews].freeze
 
   class_methods do
-    include DataTransfer::Coercion
-
     def import_destination_model = Course
 
     def import_fields
@@ -34,8 +32,8 @@ module AssignmentImportExport
       name = row['name'].to_s
       raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
 
-      values = coerce(row, strings: %w[directory_path spec_location], booleans: BOOLEAN_COLUMNS,
-                           integers: INTEGER_COLUMNS)
+      values = DataTransfer.attributes_from_row(row, strings: %w[directory_path spec_location],
+                                                     booleans: BOOLEAN_COLUMNS, integers: INTEGER_COLUMNS)
       existing = destination.assignments.find_by(name: name)
       return duplicate_plan(existing, values, dup_action) if existing
 

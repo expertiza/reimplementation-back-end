@@ -10,8 +10,6 @@ module UserImportExport
   FLAGS = %w[email_on_review email_on_submission email_on_review_of_review copy_of_emails].freeze
 
   class_methods do
-    include DataTransfer::Coercion
-
     def import_fields
       @import_fields ||= [
         DataTransfer::Field.build(:username, label: 'Username', aliases: %w[user_name login], required: true),
@@ -71,7 +69,7 @@ module UserImportExport
     def administrator?(user) = user.role.all_privileges_of?(Role.find_by(name: 'Administrator'))
 
     def new_user_attributes(row, importer)
-      coerce(row, strings: %w[name email], booleans: FLAGS).merge(
+      DataTransfer.attributes_from_row(row, strings: %w[name email], booleans: FLAGS).merge(
         username: row['username'], parent_id: importer.id,
         password: row['password'].presence || SecureRandom.base64(24),
         role: role_for(row['role'], importer), institution_id: institution_id_for(row['institution'], importer)

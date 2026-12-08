@@ -6,8 +6,6 @@ class Item < ApplicationRecord
   # and can be used elsewhere for validation or display.
   ITEM_TYPES = ['Criterion', 'Scale', 'Dropdown', 'Multiple choice', 'Text area', 'Text field', 'Grid'].freeze
 
-  extend DataTransfer::Coercion
-
   before_validation :set_seq, on: :create
   belongs_to :questionnaire, inverse_of: :items # each item belongs to a specific questionnaire
   has_many :answers, dependent: :destroy, foreign_key: 'item_id'
@@ -24,10 +22,10 @@ class Item < ApplicationRecord
   def self.import_attributes(row)
     return nil if row['txt'].nil? && row['item_type'].blank?
 
-    coerce(row, strings: %w[size alternatives min_label max_label], booleans: %w[break_before],
-                integers: %w[weight seq])
-      .reverse_merge(break_before: false)
-      .merge(txt: row['txt'].to_s, item_type: import_item_type(row['item_type']))
+    attributes = DataTransfer.attributes_from_row(row, strings: %w[size alternatives min_label max_label],
+                                                       booleans: %w[break_before], integers: %w[weight seq])
+    attributes.reverse_merge(break_before: false)
+              .merge(txt: row['txt'].to_s, item_type: import_item_type(row['item_type']))
   end
 
   def self.import_item_type(raw)
