@@ -170,17 +170,15 @@ paths:
                 import_course_participants:
                   type: boolean
                   default: false
-                  description: When true and the assignment belongs to a course, every
-                    participant of that course is enrolled in the new assignment. The
-                    caller must manage the course. The assignment and its enrollments
-                    are created in one transaction.
+                  description: When true, every participant of the assignment's course
+                    is enrolled in the new assignment (the assignment must belong to a
+                    course). The assignment and its enrollments are created in one
+                    transaction.
       responses:
         '201':
           description: assignment created
-        '403':
-          description: caller may not copy the course roster
         '422':
-          description: validation failed
+          description: validation failed, or participants were requested for an assignment without a course
   "/assignments/{assignment_id}/add_participant/{user_id}":
     parameters:
     - name: assignment_id

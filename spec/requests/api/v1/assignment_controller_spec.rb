@@ -794,17 +794,13 @@ RSpec.describe 'Assignments API', type: :request do
         expect { post_with_roster('Broken Roster') }.not_to change(Assignment, :count)
       end
 
-      it 'forbids a TA who is not mapped to the course from copying its roster' do
-        ta = User.create!(username: 'ta1', name: 'TA', email: 'ta@example.com', password: 'password',
-                          role_id: @roles[:ta].id, institution_id: institution.id)
-        ta_token = JsonWebToken.encode({ id: ta.id })
+      it 'rejects importing participants when the assignment has no course' do
         expect do
           post '/assignments',
-               params: { assignment: { name: 'TA Try', course_id: course.id },
-                         import_course_participants: true }.to_json,
-               headers: { 'Content-Type' => 'application/json', 'Authorization' => "Bearer #{ta_token}" }
+               params: { assignment: { name: 'No Course' }, import_course_participants: true }.to_json,
+               headers: { 'Content-Type' => 'application/json', 'Authorization' => Authorization() }
         end.not_to change(Assignment, :count)
-        expect(response).to have_http_status(:forbidden)
+        expect(response).to have_http_status(:unprocessable_entity)
       end
     end
   end

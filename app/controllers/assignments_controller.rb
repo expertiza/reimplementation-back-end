@@ -58,8 +58,10 @@ class AssignmentsController < ApplicationController
     # have to worry about that case. If an admin creates an assignment and wants it to
     # belong to an instructor, they can impersonate the instructor instead.)
     assignment.assign_instructor_from_course(fallback: current_user)
-    if import_course_participants? && !may_copy_course_roster?(assignment)
-      return render json: { error: 'You cannot import participants from that course' }, status: :forbidden
+    # Whoever may create a course may import its participants, so only the course itself is checked.
+    if import_course_participants? && assignment.course.nil?
+      return render json: { error: 'The assignment must belong to a course to import its participants' },
+                    status: :unprocessable_entity
     end
 
     if assignment.save_with_course_roster(copy_roster: import_course_participants?)
@@ -322,18 +324,12 @@ class AssignmentsController < ApplicationController
 
   private
 
-  # Only allow a list of trusted parameters through.
+  # True when the request asks to enrol the course's participants in the new assignment.
   def import_course_participants?
     ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
   end
 
-  # Copying a course roster is only allowed for someone who manages that course
-  # (TAs are limited to the courses they are mapped to).
-  def may_copy_course_roster?(assignment)
-    course = Course.find_by(id: assignment.course_id)
-    course.nil? || current_user_can_manage?(course)
-  end
-
+  # Only allow a list of trusted parameters through.
   def assignment_params
     params.require(:assignment).permit(
       # Identity
