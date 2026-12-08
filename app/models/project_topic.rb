@@ -1,4 +1,6 @@
 class ProjectTopic < ApplicationRecord
+  include ProjectTopicImportExport
+
   has_many :signed_up_teams, dependent: :destroy
   has_many :teams, through: :signed_up_teams
   belongs_to :assignment

@@ -2132,8 +2132,8 @@ paths:
       required: true
       schema:
         type: string
-        enum: [AssignmentParticipant, CourseParticipant, User, Course, Questionnaire, Assignment, Item, ProjectTopic, Team]
-      description: Resource to import. Scoped classes also need assignment_id, course_id or questionnaire_id.
+        enum: [AssignmentParticipant, CourseParticipant, Team, ProjectTopic, Questionnaire]
+      description: Resource to import. Participants, teams and topics also need assignment_id (or course_id for CourseParticipant); questionnaires belong to the importing instructor.
     get:
       summary: Importable fields for a resource
       tags:
@@ -2164,11 +2164,8 @@ paths:
                   description: JSON array of field keys, required when use_headers is false
                 dup_action:
                   type: string
-                  enum: [SkipRecordAction, UpdateExistingRecordAction]
-                on_error:
-                  type: string
-                  enum: [abort, skip]
-                  default: abort
+                  enum: [SkipRecordAction]
+                  description: Existing records are always skipped
                 validate_only:
                   type: boolean
                   default: false
@@ -2176,7 +2173,7 @@ paths:
                 create_missing_users:
                   type: boolean
                   default: false
-                  description: Rosters only; instructors and above
+                  description: Participant rosters only; instructors and above
               required:
               - csv_file
       responses:
@@ -2185,7 +2182,7 @@ paths:
         '403':
           description: not allowed to import this class or scope
         '422':
-          description: file or row errors; with on_error=abort nothing was saved
+          description: file or row errors; nothing was saved
   "/export/{class}":
     parameters:
     - name: class

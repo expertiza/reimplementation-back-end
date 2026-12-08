@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class AssignmentParticipant < Participant
+  def self.import_destination_model = Assignment
+
   has_many :sent_invitations, class_name: 'Invitation', foreign_key: 'from_id'
   has_many :review_mappings, class_name: 'ReviewResponseMap', foreign_key: 'reviewee_id'
   has_many :response_maps, foreign_key: 'reviewee_id'

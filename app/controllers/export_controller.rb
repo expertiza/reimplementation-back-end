@@ -6,16 +6,18 @@ class ExportController < ApplicationController
 
   # GET /export/:class -> field metadata for the modal
   def index
-    adapter = resolve_adapter(scoped: false) or return
-    render json: adapter.export_metadata, status: :ok
+    entity = entity_or_not_found or return
+    render json: DataTransfer::ImporterExporter.export_metadata(entity), status: :ok
   end
 
-  # POST /export/:class (multipart)
+  # POST /export/:class
   #   ordered_fields: JSON array of the selected columns, in output order
   #   plus assignment_id / course_id for roster classes
   def export
-    adapter = resolve_adapter(scoped: true) or return
-    csv = DataTransfer::Exporter.new(adapter: adapter, columns: parse_ordered_fields).to_csv
+    transfer = importer_exporter
+    return if performed?
+
+    csv = transfer.export(columns: parse_ordered_fields)
     render json: { message: 'Export generated successfully.', file: csv }, status: :ok
   rescue ArgumentError => e
     render json: { error: e.message, message: e.message }, status: :unprocessable_entity

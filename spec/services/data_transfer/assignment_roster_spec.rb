@@ -2,17 +2,20 @@
 
 require 'rails_helper'
 
-RSpec.describe 'DataTransfer with AssignmentRoster' do
+RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
   let(:assignment) { create(:assignment) }
-  let(:adapter) { DataTransfer::Adapters::AssignmentRoster.new(assignment) }
+  let(:importer_user) { assignment.instructor }
+  let(:transfer) do
+    DataTransfer::ImporterExporter.new(entity: AssignmentParticipant, destination: assignment, user: importer_user)
+  end
   let!(:alice) { create(:user, username: 'alice') }
   let!(:bob) { create(:user, username: 'bob') }
 
   def import(csv, **opts)
-    DataTransfer::Importer.new(adapter: adapter, io: StringIO.new(csv), **opts).call
+    transfer.import(io: StringIO.new(csv), **opts)
   end
 
-  describe DataTransfer::Importer do
+  describe 'importing' do
     it 'enrolls users listed by username' do
       result = import("username\nalice\nbob\n")
 
@@ -42,14 +45,6 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
         a_hash_including(row: 3, field: 'username', message: "unknown username 'nobody'")
       )
       expect(AssignmentParticipant.where(parent_id: assignment.id)).to be_empty
-    end
-
-    it 'keeps valid rows when on_error is skip' do
-      result = import("username\nalice\nnobody\n", on_error: :skip)
-
-      expect(result).to have_attributes(committed: true, created: 1)
-      expect(result.errors.size).to eq(1)
-      expect(AssignmentParticipant.where(parent_id: assignment.id).count).to eq(1)
     end
 
     it 'validates without writing during a validation-only run' do
@@ -88,20 +83,20 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'reports a blank username' do
-      result = import("username,handle\n,x\n", on_error: :skip)
+      result = import("username,handle\n,x\n")
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, message: 'is required'))
     end
 
     it 'raises FileError for malformed CSV, oversized files and bad encoding' do
       expect { import("username\n\"unterminated\n") }.to raise_error(DataTransfer::FileError, /Malformed/)
       expect do
-        import('a' * (DataTransfer::Importer::MAX_BYTES + 1))
+        import('a' * (DataTransfer::CsvReader::MAX_BYTES + 1))
       end.to raise_error(DataTransfer::FileError, /too large/)
       expect { import("username\n\xFF\n".b) }.to raise_error(DataTransfer::FileError, /UTF-8/)
     end
 
     it 'enforces the row limit' do
-      stub_const('DataTransfer::Importer::MAX_ROWS', 1)
+      stub_const('DataTransfer::CsvReader::MAX_ROWS', 1)
       expect { import("username\nalice\nbob\n") }.to raise_error(DataTransfer::FileError, /Too many rows/)
     end
 
@@ -114,7 +109,7 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'reports row numbers from line 1 when there is no header row' do
-      result = import("alice\nghost\n", use_headers: false, ordered_fields: ['username'], on_error: :skip)
+      result = import("alice\nghost\n", use_headers: false, ordered_fields: ['username'])
       expect(result.errors).to contain_exactly(a_hash_including(row: 2))
     end
 
@@ -130,26 +125,10 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
       expect { import("alice\n", use_headers: false) }.to raise_error(ArgumentError, /ordered_fields/)
     end
 
-    it 'updates existing participants only with UpdateExistingRecordAction' do
-      import("username,can_submit\nalice,true\n")
-
-      skipped = import("username,can_submit\nalice,false\n")
-      expect(skipped).to have_attributes(updated: 0, skipped: 1)
-      expect(AssignmentParticipant.find_by(user_id: alice.id).can_submit).to be true
-
-      updated = import("username,can_submit\nalice,false\n", dup_action: 'UpdateExistingRecordAction')
-      expect(updated).to have_attributes(updated: 1, skipped: 0, created: 0)
-      expect(AssignmentParticipant.find_by(user_id: alice.id).can_submit).to be false
-    end
-
     it 'rejects an unknown dup_action' do
       expect do
         import("username\nalice\n", dup_action: 'DeleteEverything')
       end.to raise_error(ArgumentError, /duplicate action/)
-    end
-
-    it 'rejects an invalid on_error value' do
-      expect { import("username\nalice\n", on_error: :explode) }.to raise_error(ArgumentError)
     end
   end
 
@@ -157,10 +136,8 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     let!(:student_role) { Role.find_or_create_by!(name: 'Student') }
     let(:csv) { "username,name,email\nnewbie,New Person,newbie@example.com\nalice,Ignored Name,ignored@example.com\n" }
 
-    before { adapter.create_missing_users = true }
-
     it 'creates a student account and enrolls it, leaving existing users untouched' do
-      result = import(csv)
+      result = import(csv, create_missing_users: true)
 
       expect(result).to have_attributes(committed: true, created: 2, users_created: 1, errors: [])
       user = User.find_by!(username: 'newbie')
@@ -172,49 +149,50 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'is idempotent: a second import creates no users or enrollments' do
-      import(csv)
+      import(csv, create_missing_users: true)
 
-      expect { @again = import(csv) }.not_to change(User, :count)
+      expect { @again = import(csv, create_missing_users: true) }.not_to change(User, :count)
       expect(@again).to have_attributes(created: 0, skipped: 2, users_created: 0)
     end
 
     it 'requires name and email for a new username' do
-      result = import("username,name\nnewbie,New Person\n", on_error: :skip)
+      result = import("username,name\nnewbie,New Person\n", create_missing_users: true)
 
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
     it 'rejects an email that already belongs to another account' do
-      result = import("username,name,email\nnewbie,New Person,#{alice.email}\n")
+      result = import("username,name,email\nnewbie,New Person,#{alice.email}\n", create_missing_users: true)
 
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
     end
 
     it 'reports invalid emails and rolls the whole batch back' do
-      result = import("username,name,email\nnewbie,New Person,newbie@example.com\nother,Other,not-an-email\n")
+      result = import("username,name,email\nnewbie,New Person,newbie@example.com\nother,Other,not-an-email\n",
+create_missing_users: true)
 
       expect(result).to have_attributes(committed: false, users_created: 0)
       expect(User.where(username: %w[newbie other])).to be_empty
     end
 
     it 'does not create an account when the row fails after validation (bad permission value)' do
-      result = import("username,name,email,can_submit\nnewbie,New Person,newbie@example.com,maybe\n", on_error: :skip)
+      result = import("username,name,email,can_submit\nnewbie,New Person,newbie@example.com,maybe\n",
+create_missing_users: true)
 
       expect(result.errors).to contain_exactly(a_hash_including(field: 'can_submit'))
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
     it 'creates nothing on a validation-only run' do
-      result = import(csv, validate_only: true)
+      result = import(csv, validate_only: true, create_missing_users: true)
 
       expect(result).to have_attributes(validate_only: true, users_created: 1, committed: false)
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
     it 'does nothing special unless enabled' do
-      adapter.create_missing_users = false
-      result = import(csv, on_error: :skip)
+      result = import(csv)
 
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, message: "unknown username 'newbie'"))
     end
@@ -222,24 +200,25 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
 
   describe 'metadata' do
     it 'groups fields for the frontend modals' do
-      expect(adapter.import_metadata).to eq(
+      expect(DataTransfer::ImporterExporter.import_metadata(AssignmentParticipant)).to eq(
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
         external_fields: %w[name email role parent email_on_review email_on_submission institution],
-        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction],
+        available_actions_on_dup: %w[SkipRecordAction],
         supports_user_creation: true
       )
-      expect(adapter.export_metadata).to include(mandatory_fields: ['username'],
-                                                 external_fields: %w[name email role parent email_on_review
-                                                                     email_on_submission institution])
+      export = DataTransfer::ImporterExporter.export_metadata(AssignmentParticipant)
+      expect(export).to include(mandatory_fields: ['username'],
+                                external_fields: %w[name email role parent email_on_review
+                                                    email_on_submission institution])
     end
   end
 
-  describe DataTransfer::Exporter do
+  describe 'exporting' do
     before { import("username,handle\nalice,ali\nbob,bob\n") }
 
     it 'exports all exportable fields by default' do
-      rows = CSV.parse(described_class.new(adapter: adapter).to_csv, headers: true)
+      rows = CSV.parse(transfer.export, headers: true)
 
       expected = %w[username name email role parent email_on_review email_on_submission institution
                     handle can_submit can_review can_take_quiz can_mentor]
@@ -248,31 +227,27 @@ RSpec.describe 'DataTransfer with AssignmentRoster' do
     end
 
     it 'honours column selection and order' do
-      csv = described_class.new(adapter: adapter, columns: %w[handle username]).to_csv
-      expect(csv.lines.first.strip).to eq('handle,username')
+      expect(transfer.export(columns: %w[handle username]).lines.first.strip).to eq('handle,username')
     end
 
     it 'rejects unknown columns' do
-      expect { described_class.new(adapter: adapter, columns: %w[nope]) }.to raise_error(ArgumentError, /nope/)
+      expect { transfer.export(columns: %w[nope]) }.to raise_error(ArgumentError, /nope/)
     end
 
     it 'neutralizes spreadsheet formulas' do
       AssignmentParticipant.find_by(user_id: alice.id).update!(handle: '=SUM(A1)')
-      csv = described_class.new(adapter: adapter, columns: %w[handle]).to_csv
-      expect(csv).to include("'=SUM(A1)")
+      expect(transfer.export(columns: %w[handle])).to include("'=SUM(A1)")
     end
 
     it 'round-trips: re-importing an export creates nothing new' do
-      csv = described_class.new(adapter: adapter).to_csv
-
-      expect(import(csv)).to have_attributes(committed: true, created: 0, skipped: 2, errors: [])
+      expect(import(transfer.export)).to have_attributes(committed: true, created: 0, skipped: 2, errors: [])
     end
 
     it 'round-trips into an empty assignment' do
-      csv = described_class.new(adapter: adapter).to_csv
-      other = DataTransfer::Adapters::AssignmentRoster.new(create(:assignment))
+      other = DataTransfer::ImporterExporter.new(entity: AssignmentParticipant, destination: create(:assignment),
+                                                 user: importer_user)
 
-      result = DataTransfer::Importer.new(adapter: other, io: StringIO.new(csv)).call
+      result = other.import(io: StringIO.new(transfer.export))
       expect(result).to have_attributes(created: 2, ignored_columns: [])
     end
   end

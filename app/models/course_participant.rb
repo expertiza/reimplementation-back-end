@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class CourseParticipant < Participant
+  def self.import_destination_model = Course
+
   belongs_to :user
   validates :handle, presence: true
 

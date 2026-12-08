@@ -1,63 +1,72 @@
 # frozen_string_literal: true
 
-# Shared by ImportController and ExportController. Resolves the :class segment via
-# DataTransfer::Registry and authorizes against the assignment/course the CSV
-# applies to, using the same rule as that resource's own controller.
+# Shared by ImportController and ExportController. Maps the :class segment of the URL to
+# an entity class, authorizes the request against the assignment/course the CSV applies
+# to (using the same rule as that resource's own controller) and builds the
+# DataTransfer::ImporterExporter.
 module DataTransferScoping
   extend ActiveSupport::Concern
+
+  # URL name => entity class name.
+  ENTITIES = {
+    'AssignmentParticipant' => 'AssignmentParticipant',
+    'CourseParticipant' => 'CourseParticipant',
+    'Team' => 'AssignmentTeam',
+    'ProjectTopic' => 'ProjectTopic',
+    'Questionnaire' => 'Questionnaire'
+  }.freeze
 
   def action_allowed?
     # Field metadata is not resource-specific; any teaching staff may read it.
     return current_user_has_ta_privileges? if action_name == 'index'
 
-    entry = registry_entry
-    return current_user_has_privileges_of?(entry.min_role) if entry&.global?
+    entity = transfer_entity
+    return true unless entity # the action renders the 404
 
-    scope = entry&.scope(params)
-    return true unless scope # the action renders the 404/422
+    return current_user_has_privileges_of?(entity.import_min_role) if entity.import_destination_model.nil?
 
-    return can_manage_questionnaire?(scope) if scope.is_a?(Questionnaire)
+    destination = find_destination(entity)
+    return true unless destination # the action renders the 422
 
     # Mirrors CoursesController: TAs are read-only on courses.
-    return false if action_name == 'import' && scope.is_a?(Course) && current_user_is_a?('Teaching Assistant')
+    return false if action_name == 'import' && destination.is_a?(Course) && current_user_is_a?('Teaching Assistant')
 
-    current_user_can_manage?(scope)
+    current_user_can_manage?(destination)
   end
 
   private
 
-  # Questionnaires have no course/assignment owner; the instructor who owns it (or an
-  # administrator above them) may manage it.
-  def can_manage_questionnaire?(questionnaire)
-    return false unless current_user_has_instructor_privileges?
-    return true if current_user_has_super_admin_privileges?
-
-    owner = User.find_by(id: questionnaire.instructor_id)
-    owner.present? && (owner.id == current_user.id ||
-                       (current_user_has_admin_privileges? && current_user_ancestor_of?(owner)))
+  def transfer_entity
+    ENTITIES[params[:class].to_s]&.constantize
   end
 
-  def registry_entry
-    DataTransfer::Registry.find(params[:class])
+  def find_destination(entity)
+    entity.import_destination_model&.find_by(id: params[destination_param(entity)])
   end
 
-  # Returns an adapter, or renders an error and returns nil.
-  # +scoped+ is false for metadata requests, which need no assignment/course.
-  def resolve_adapter(scoped:)
-    entry = registry_entry
-    unless entry
-      render json: { error: "Unsupported class '#{params[:class]}'", supported: DataTransfer::Registry.names },
-             status: :not_found
-      return
-    end
-    return entry.adapter_for(nil, current_user) if !scoped || entry.global?
+  def destination_param(entity)
+    :"#{entity.import_destination_model.model_name.singular}_id"
+  end
 
-    scope = entry.scope(params)
-    unless scope
-      render json: { error: "#{entry.scope_param} is required and must exist" }, status: :unprocessable_entity
+  # Returns the entity class, or renders a 404 (check +performed?+).
+  def entity_or_not_found
+    entity = transfer_entity
+    return entity if entity
+
+    render json: { error: "Unsupported class '#{params[:class]}'", supported: ENTITIES.keys }, status: :not_found
+    nil
+  end
+
+  # Returns a ready ImporterExporter, or renders an error (check +performed?+).
+  def importer_exporter
+    entity = entity_or_not_found or return
+    destination = find_destination(entity)
+    if entity.import_destination_model && destination.nil?
+      render json: { error: "#{destination_param(entity)} is required and must exist" },
+             status: :unprocessable_entity
       return
     end
-    entry.adapter_for(scope, current_user)
+    DataTransfer::ImporterExporter.new(entity: entity, destination: destination, user: current_user)
   end
 
   def parse_ordered_fields

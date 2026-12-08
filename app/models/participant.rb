@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Participant < ApplicationRecord
+  include ParticipantImportExport
+
   # Associations
   belongs_to :user
   has_many   :join_team_requests, dependent: :destroy
