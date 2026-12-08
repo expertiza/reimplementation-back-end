@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Team < ApplicationRecord
+  include TeamImportExport
 
   # Core associations
   has_many :signed_up_teams, dependent: :destroy

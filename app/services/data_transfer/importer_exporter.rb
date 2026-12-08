@@ -24,6 +24,49 @@ module DataTransfer
       end
     end
 
+    # URL name => entity class name.
+    ENTITIES = {
+      'AssignmentParticipant' => 'AssignmentParticipant',
+      'CourseParticipant' => 'CourseParticipant',
+      'User' => 'User',
+      'Course' => 'Course',
+      'Assignment' => 'Assignment',
+      'Team' => 'AssignmentTeam',
+      'CourseTeam' => 'CourseTeam',
+      'ProjectTopic' => 'ProjectTopic',
+      'Questionnaire' => 'Questionnaire'
+    }.freeze
+
+    # The entity behind a URL name, for anyone who may see its field lists (teaching staff).
+    # Raises UnsupportedClass or NotAllowed.
+    def self.entity_for(class_name, user:)
+      entity = ENTITIES[class_name.to_s]&.constantize
+      raise UnsupportedClass, "Unsupported class '#{class_name}'" unless entity
+      raise NotAllowed unless AccessPolicy.new(user).at_least?('Teaching Assistant')
+
+      entity
+    end
+
+    # A ready importer/exporter for +action+ (:import or :export): resolves the entity and its
+    # destination from the request +params+ and checks that +user+ may use them.
+    # Raises UnsupportedClass, MissingDestination or NotAllowed.
+    def self.for(class_name, params:, user:, action:)
+      entity = entity_for(class_name, user: user)
+      destination = find_destination(entity, params)
+      allowed = entity.public_send(:"#{action}_allowed?", user: user, destination: destination)
+      raise NotAllowed unless allowed
+
+      new(entity: entity, destination: destination, user: user)
+    end
+
+    def self.find_destination(entity, params)
+      model = entity.import_destination_model
+      return nil unless model
+
+      model.find_by(id: params[entity.import_destination_param]) ||
+        raise(MissingDestination, "#{entity.import_destination_param} is required and must exist")
+    end
+
     # Field lists the frontend dialogs read.
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
@@ -50,6 +93,7 @@ module DataTransfer
       @entity = entity
       @destination = destination
       @user = user
+      @state = {} # lets an entity keep track of earlier rows (e.g. questionnaire rows sharing a name)
     end
 
     # Imports every row inside one transaction: if any row is invalid nothing is saved.
@@ -60,6 +104,7 @@ module DataTransfer
       missing = missing_columns(file)
       return missing_columns_result(missing, validate_only, file.ignored) unless missing.empty?
 
+      @state = {}
       counts, errors = save_rows(file.rows, validate_only, options)
       build_result(counts, errors, file.ignored, validate_only)
     end
@@ -104,7 +149,7 @@ module DataTransfer
     # One savepoint per row, so a bad row can be reported without hiding the others.
     def import_row(row, line, errors, options)
       ActiveRecord::Base.transaction(requires_new: true) do
-        @entity.create_from_import!(row, destination: @destination, user: @user, **options)
+        @entity.create_from_import!(row, destination: @destination, user: @user, state: @state, **options)
       end
     rescue DataTransfer::RowError => e
       errors << { row: line, field: e.field, message: e.message }

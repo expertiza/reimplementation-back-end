@@ -4,6 +4,7 @@
 # identifier, or by its name when the row has no identifier.
 module ProjectTopicImportExport
   extend ActiveSupport::Concern
+  include Transferable
 
   class_methods do
     include DataTransfer::Coercion

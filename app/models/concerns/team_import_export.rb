@@ -1,14 +1,17 @@
 # frozen_string_literal: true
 
-# CSV import/export for the teams of one assignment. A team's members are the usernames
-# of existing participants, separated by ';'.
+# CSV import/export for the teams of one assignment or course (AssignmentTeam and CourseTeam each
+# say which). A team's members are the usernames of existing participants, separated by ';'.
 module TeamImportExport
   extend ActiveSupport::Concern
+  include Transferable
 
   MEMBER_SEPARATOR = /\s*;\s*/
 
   class_methods do
-    def import_destination_model = Assignment
+    def import_destination_model
+      raise NotImplementedError, 'call this on AssignmentTeam or CourseTeam'
+    end
 
     def import_fields
       @import_fields ||= [

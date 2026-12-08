@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
 # Generic CSV import endpoint consumed by the frontend ImportModal.
-class ImportController < ApplicationController
-  include DataTransferScoping
-
+class ImportController < DataTransferController
   # GET /import/:class -> field metadata for the modal
   def index
-    entity = entity_or_not_found or return
+    entity = DataTransfer::ImporterExporter.entity_for(params[:class], user: current_user)
     render json: DataTransfer::ImporterExporter.import_metadata(entity), status: :ok
   end
 
@@ -14,9 +12,8 @@ class ImportController < ApplicationController
   #   csv_file, use_headers (default true), ordered_fields (JSON, when no headers),
   #   validate_only, create_missing_users, plus assignment_id / course_id
   def import
-    transfer = importer_exporter
-    return if performed?
-
+    transfer = DataTransfer::ImporterExporter.for(params[:class], params: params, user: current_user,
+                                                                  action: :import)
     file = params[:csv_file]
     return render_error('csv_file is required') unless file.respond_to?(:read)
     return unless may_create_users?(transfer)

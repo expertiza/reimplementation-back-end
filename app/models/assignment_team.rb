@@ -2,7 +2,8 @@
 
 class AssignmentTeam < Team
   include Analytic::AssignmentTeamAnalytic
-  include TeamImportExport
+  def self.import_destination_model = Assignment
+
   # Each AssignmentTeam must belong to a specific assignment
   belongs_to :assignment, class_name: 'Assignment', foreign_key: 'parent_id'
   has_many :review_mappings, class_name: 'ReviewResponseMap', foreign_key: 'reviewee_id'

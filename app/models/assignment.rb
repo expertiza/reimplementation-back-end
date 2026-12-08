@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Assignment < ApplicationRecord
+  include AssignmentImportExport
   include MetricHelper
   has_many :participants, class_name: 'AssignmentParticipant', foreign_key: 'parent_id', dependent: :destroy
   has_many :users, through: :participants, inverse_of: :assignment

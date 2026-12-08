@@ -30,34 +30,41 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
   end
 
   describe 'authorization' do
-    it 'keeps students and TAs out of questionnaire import/export' do
-      [student, ta].each do |u|
-        import('Questionnaire', "name,type\nx,Review\n", user: u)
-        expect(response).to have_http_status(:forbidden)
-        post '/export/Questionnaire', headers: headers_for(u)
-        expect(response).to have_http_status(:forbidden)
+    %w[User Course Questionnaire].each do |klass|
+      it "keeps students and TAs out of #{klass} import/export" do
+        [student, ta].each do |u|
+          import(klass, "name\nx\n", user: u)
+          expect(response).to have_http_status(:forbidden)
+          post "/export/#{klass}", headers: headers_for(u)
+          expect(response).to have_http_status(:forbidden)
+        end
       end
     end
 
-    it 'keeps another instructor out of an assignment\'s topics and teams' do
+    it 'keeps another instructor out of an assignment\'s topics and teams and a course\'s assignments' do
       a = Assignment.create!(name: 'A', instructor_id: owner.id)
       %w[ProjectTopic Team].each do |klass|
         import(klass, "name\nx\n", user: other, assignment_id: a.id)
         expect(response).to have_http_status(:forbidden)
       end
+      c = create(:course, instructor: owner, institution: institution)
+      import('Assignment', "name\nx\n", user: other, course_id: c.id)
+      expect(response).to have_http_status(:forbidden)
+      import('Assignment', "name\nx\n", user: ta, course_id: c.id)
+      expect(response).to have_http_status(:forbidden)
     end
 
     it 'rejects classes that are not supported and lists the ones that are' do
-      get '/import/User', headers: headers_for(owner)
+      get '/import/Nope', headers: headers_for(owner)
       expect(response).to have_http_status(:not_found)
       expect(json['supported']).to match_array(
-        %w[AssignmentParticipant CourseParticipant Team ProjectTopic Questionnaire]
+        %w[AssignmentParticipant CourseParticipant User Course Assignment Team CourseTeam ProjectTopic Questionnaire]
       )
     end
 
     it 'serves metadata for every supported class' do
       json_keys = %w[mandatory_fields optional_fields external_fields]
-      DataTransferScoping::ENTITIES.each_key do |name|
+      DataTransfer::ImporterExporter::ENTITIES.each_key do |name|
         get "/import/#{name}", headers: headers_for(owner)
         expect(response).to have_http_status(:ok)
         expect(json.keys).to include(*json_keys)
@@ -67,22 +74,139 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     end
   end
 
-  describe 'Questionnaire' do
-    it 'imports a questionnaire for the importing instructor and exports it back' do
-      import('Questionnaire', "name,type,min_item_score,max_item_score\nRubric,Review,0,5\n")
+  describe 'User' do
+    it 'creates users under the importer with a lower role and round-trips through export' do
+      import('User', "username,name,email,role\nnew1,New One,new1@x.com,Student\n" \
+                     "new2,New Two,new2@x.com,Teaching Assistant\n")
       expect(response).to have_http_status(:ok), response.body
-      q = Questionnaire.find_by(name: 'Rubric')
-      expect(q).to have_attributes(questionnaire_type: 'ReviewQuestionnaire', instructor_id: owner.id)
+      expect(User.find_by(username: 'new1')).to have_attributes(parent_id: owner.id, institution_id: institution.id)
+      expect(User.find_by(username: 'new2').role.name).to eq('Teaching Assistant')
 
-      import('Questionnaire', "name,type\nRubric,Review\n")
-      expect(json).to include('created' => 0, 'skipped' => 1)
-      expect(export('Questionnaire').map { |r| r['name'] }).to eq(['Rubric'])
+      table = export('User')
+      expect(table.headers).not_to include('password')
+      expect(table.map { |r| r['username'] }).to include('new1', 'new2')
     end
 
-    it 'rejects an unknown questionnaire type' do
-      import('Questionnaire', "name,type\nBad,Nonsense\n")
+    it 'refuses to grant a role at or above the importer and rolls everything back' do
+      import('User', "username,name,email,role\nok1,Ok,ok1@x.com,Student\nbad,Bad,bad@x.com,Instructor\n")
       expect(response).to have_http_status(:unprocessable_entity)
+      expect(json['message']).to include("cannot assign the role 'Instructor'")
+      expect(User.find_by(username: 'ok1')).to be_nil
+    end
+
+    it 'skips usernames that already exist, so existing accounts are never changed' do
+      mine = create(:user, username: 'mine', role: roles[:student], parent_id: owner.id)
+      theirs = create(:user, username: 'theirs', role: roles[:student], parent_id: other.id)
+      import('User', "username,name,email,password\nmine,Renamed,mine@x.com,hacked123\n" \
+                     "theirs,Hacked,t@x.com,hacked123\n")
+      expect(json).to include('created' => 0, 'skipped' => 2)
+      expect([mine, theirs].map { |u| u.reload.name }).not_to include('Renamed', 'Hacked')
+      expect(theirs.authenticate('hacked123')).to be_falsey
+    end
+
+    it 'reports an unknown role or institution by row' do
+      import('User', "username,name,email,role\nu1,U,u1@x.com,Wizard\n")
+      expect(json['errors'].first).to include('row' => 2, 'field' => 'role')
+      import('User', "username,name,email,institution\nu2,U,u2@x.com,Nowhere\n")
+      expect(json['errors'].first).to include('field' => 'institution')
+    end
+
+    it 'only exports users the exporter manages' do
+      create(:user, username: 'mine', role: roles[:student], parent_id: owner.id)
+      create(:user, username: 'theirs', role: roles[:student], parent_id: other.id)
+      names = export('User').map { |r| r['username'] }
+      expect(names).to include('mine')
+      expect(names).not_to include('theirs')
+    end
+  end
+
+  describe 'Course and Assignment' do
+    it 'imports courses, then assignments inside a course, and exports both' do
+      import('Course', "name,private\nECE517,true\nCSC316,false\n")
+      expect(response).to have_http_status(:ok), response.body
+      course = Course.find_by(name: 'ECE517')
+      expect(course).to have_attributes(instructor_id: owner.id, private: true, directory_path: 'ece517',
+                                        institution_id: institution.id)
+
+      import('Assignment', "name,has_teams,max_team_size\nHW1,true,3\nHW2,false,\n", course_id: course.id)
+      expect(response).to have_http_status(:ok), response.body
+      expect(Assignment.find_by(name: 'HW1')).to have_attributes(course_id: course.id, instructor_id: owner.id,
+                                                                 has_teams: true, max_team_size: 3)
+
+      expect(export('Course').map { |r| r['name'] }).to match_array(%w[ECE517 CSC316])
+      expect(export('Assignment', course_id: course.id).map { |r| r['name'] }).to eq(%w[HW1 HW2])
+    end
+
+    it 'skips existing courses and assignments, and requires an existing course for assignments' do
+      import('Course', "name\nOnce\n")
+      import('Course', "name\nOnce\n")
+      expect(json).to include('created' => 0, 'skipped' => 1)
+
+      import('Assignment', "name\nHW\n")
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it 'only lets an instructor act for others they manage, and rejects unknown institutions' do
+      import('Course', "name,instructor\nX,#{other.username}\n")
+      expect(json['message']).to include('cannot import on behalf of')
+      import('Course', "name,institution\nY,Nowhere\n")
+      expect(json['errors'].first).to include('field' => 'institution')
+    end
+
+    it 'only exports courses the exporter manages' do
+      create(:course, name: 'Mine', instructor: owner, institution: institution)
+      create(:course, name: 'Theirs', instructor: other, institution: institution)
+      expect(export('Course').map { |r| r['name'] }).to eq(['Mine'])
+    end
+  end
+
+  describe 'Questionnaire' do
+    let(:rows) do
+      "name,type,min_item_score,max_item_score,seq,txt,item_type,weight,break_before\n" \
+        "Rubric,Review,0,5,1,Is it clear?,Criterion,2,false\n" \
+        "Rubric,,,,2,Comments,Text area,,true\n" \
+        "Empty,Review,,,,,,,\n"
+    end
+
+    it 'imports one questionnaire per name with a question per row, owned by the importer' do
+      import('Questionnaire', rows)
+      expect(response).to have_http_status(:ok), response.body
+      rubric = Questionnaire.find_by(name: 'Rubric')
+      expect(rubric).to have_attributes(questionnaire_type: 'ReviewQuestionnaire', instructor_id: owner.id)
+      expect(rubric.items.order(:seq).map(&:txt)).to eq(['Is it clear?', 'Comments'])
+      expect(Questionnaire.find_by(name: 'Empty').items).to be_empty
+    end
+
+    it 'exports one row per question and can be imported again by someone else' do
+      import('Questionnaire', rows)
+      table = export('Questionnaire')
+      expect(table.select { |r| r['name'] == 'Rubric' }.map { |r| r['txt'] }).to eq(['Is it clear?', 'Comments'])
+      expect(table.find { |r| r['name'] == 'Empty' }['txt']).to be_nil
+
+      post '/import/Questionnaire', params: { csv_file: csv(CSV.generate do |c|
+        c << table.headers
+        table.each do |r|
+          c << r.fields
+        end
+      end) },
+                                    headers: headers_for(other)
+      expect(response).to have_http_status(:ok), response.body
+      expect(Questionnaire.where(name: 'Rubric').count).to eq(2)
+    end
+
+    it 'skips a questionnaire that already exists together with its rows' do
+      import('Questionnaire', rows)
+      import('Questionnaire', rows)
+      expect(json).to include('created' => 0, 'skipped' => 3)
+      expect(Questionnaire.find_by(name: 'Rubric').items.count).to eq(2)
+    end
+
+    it 'rejects an unknown questionnaire or question type and saves nothing' do
+      import('Questionnaire', "name,type\nBad,Nonsense\n")
       expect(json['message']).to include('must be one of')
+      import('Questionnaire', "name,type,txt,item_type\nQ,Review,Hi,Banana\n")
+      expect(json['errors'].first).to include('field' => 'item_type')
+      expect(Questionnaire.find_by(name: 'Q')).to be_nil
     end
 
     it 'exports only what the user may see' do
@@ -123,6 +247,21 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(json['message']).to include('is not a participant')
       expect(AssignmentTeam.find_by(name: 'Team2')).to be_nil
+    end
+  end
+
+  describe 'CourseTeam' do
+    let!(:course) { create(:course, instructor: owner, institution: institution) }
+
+    it 'imports teams into a course and exports them back' do
+      a = create(:user, username: 'cam', role: roles[:student])
+      CourseParticipant.enroll(parent_id: course.id, user: a)
+
+      import('CourseTeam', "name,members\nCT1,cam\n", course_id: course.id)
+      expect(response).to have_http_status(:ok), response.body
+      expect(CourseTeam.find_by(name: 'CT1', parent_id: course.id).participants.map { |p| p.user.username })
+        .to eq(['cam'])
+      expect(export('CourseTeam', course_id: course.id).first['members']).to eq('cam')
     end
   end
 
