@@ -88,6 +88,14 @@ result=$(run_prepare refs/heads/release/v0.2.0 "$base_sha")
 check_contains 'prerelease detected' "$result" 'is_prerelease=true'
 check_contains 'prerelease tag is correct' "$result" 'release_tag=v0.2.0-rc.1'
 
+expect_failure \
+  'missing previous SHA fails closed' \
+  run_prepare refs/heads/release/v0.2.0 ''
+
+expect_failure \
+  'unavailable previous SHA fails closed' \
+  run_prepare refs/heads/release/v0.2.0 "$sha_b"
+
 printf '0.3.0\n' > "$repo/VERSION"
 expect_failure 'release branch and VERSION must match' run_prepare refs/heads/release/v0.2.0 "$base_sha"
 
