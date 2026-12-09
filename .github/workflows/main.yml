@@ -4,11 +4,11 @@ on:
   push:
     branches:
       - main
-      - 'release/v*'
+      - 'release/**'
   pull_request:
     branches:
       - main
-      - 'release/v*'
+      - 'release/**'
 
 jobs:
   test:
@@ -213,7 +213,7 @@ jobs:
         with:
           context: .
           push: false
-          tags: expertiza-backend:pr
+          tags: expertiza-backend:sha-${{ github.sha }}
 
   ghcr_workflow_tests:
     name: Test GHCR publishing decisions
