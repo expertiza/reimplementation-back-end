@@ -8,12 +8,14 @@
 # Institution
 inst_id = Institution.find_or_create_by!(name: 'North Carolina State University').id
 
-# Roles (IDs must match the Role constants)
-Role.find_or_create_by!(id: 1, name: 'Student')
-Role.find_or_create_by!(id: 2, name: 'Teaching Assistant')
-Role.find_or_create_by!(id: 3, name: 'Instructor')
-Role.find_or_create_by!(id: 4, name: 'Administrator')
-Role.find_or_create_by!(id: 5, name: 'Super Administrator')
+# Roles (keyed by name; legacy Expertiza role IDs differ from the Role constants
+# - e.g. Teaching Assistant is id 6, not 2 - so keying by ID would try to create
+# a duplicate that fails the name uniqueness validation on legacy-migrated DBs)
+Role.find_or_create_by!(name: 'Student')
+Role.find_or_create_by!(name: 'Teaching Assistant')
+Role.find_or_create_by!(name: 'Instructor')
+Role.find_or_create_by!(name: 'Administrator')
+Role.find_or_create_by!(name: 'Super Administrator')
 
 # Admin user
 User.find_or_create_by!(username: 'admin') do |u|
@@ -100,7 +102,10 @@ end
 
 puts "creating questionnaires and items"
 questionnaire = AuthorFeedbackQuestionnaire.find_or_create_by!(name: "Sample Review Questionnaire") do |q|
-  q.instructor_id = 1
+  # User 1 exists on a from-scratch DB (the admin seeded above); on a
+  # legacy-migrated DB the lowest legacy user id can be 2, so fall back to
+  # the first seeded instructor.
+  q.instructor_id = User.exists?(1) ? 1 : instructor_user_ids[0]
   q.private = false
   q.min_item_score = 0
   q.max_item_score = 5
