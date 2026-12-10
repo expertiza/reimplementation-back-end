@@ -279,7 +279,7 @@ module DataTransfer
   # Everything specific to a kind of record comes from the entity class, which must
   # respond to:
   #   import_fields / export_fields               -> [DataTransfer::Field]
-  #   create_from_import!(row, destination:, user:, **options)
+  #   create_from_import(row, destination:, user:, **options)
   #                                               -> :created or :skipped; validates the
   #                                                  row and raises RowError when invalid
   #   records_for_export(destination:, user:)           -> the records the user may export
@@ -421,7 +421,7 @@ module DataTransfer
     # rows. The outer transaction rolls back the file if any row failed.
     def import_row(row, line, errors, options)
       ActiveRecord::Base.transaction(requires_new: true) do
-        @entity.create_from_import!(row, destination: @destination, user: @user, **options)
+        @entity.create_from_import(row, destination: @destination, user: @user, **options)
       end
     rescue DataTransfer::RowError => e
       errors << { row: line, field: e.field, message: e.message }

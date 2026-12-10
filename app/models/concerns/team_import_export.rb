@@ -27,7 +27,7 @@ module TeamImportExport
     end
 
     # Resolve roster members first. Updating a team adds only members who are missing.
-    def create_from_import!(row, destination:, dup_action: DataTransfer::SKIP, **)
+    def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
       members = roster_members(destination, row['members'])
       team = find_or_initialize_by(parent_id: destination.id, name: name)

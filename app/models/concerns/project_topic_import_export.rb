@@ -25,7 +25,7 @@ module ProjectTopicImportExport
     end
 
     # Match by identifier when supplied, otherwise by topic name within the assignment.
-    def create_from_import!(row, destination:, dup_action: DataTransfer::SKIP, **)
+    def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'topic_name')
       match = row['topic_identifier'].present? ? { topic_identifier: row['topic_identifier'] } : { topic_name: name }
       topic = destination.project_topics.find_or_initialize_by(match)

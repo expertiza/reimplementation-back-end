@@ -29,7 +29,7 @@ module ItemImport
       ]
     end
 
-    def create_from_import!(row, destination:, dup_action:, **)
+    def create_from_import(row, destination:, dup_action:, **)
       required_value(row, 'txt')
       save_csv_item!(destination, import_attributes(row), dup_action)
     end

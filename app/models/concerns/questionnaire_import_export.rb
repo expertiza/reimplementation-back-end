@@ -30,7 +30,7 @@ module QuestionnaireImportExport
 
     # The first row for each name supplies the questionnaire attributes. Subsequent
     # rows in the same file contribute questions to that questionnaire.
-    def create_from_import!(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
+    def create_from_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
       item = Item.import_attributes(row)
       return save_item(state[name], item, dup_action) if state.key?(name)

@@ -31,7 +31,7 @@ module UserImportExport
       where(id: user.account_hierarchy_ids).includes(:role, :institution).order(:id)
     end
 
-    def create_from_import!(row, user:, **)
+    def create_from_import(row, user:, **)
       username = required_value(row, 'username')
       return :skipped if exists?(username: username)
 

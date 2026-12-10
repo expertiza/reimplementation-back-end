@@ -31,7 +31,7 @@ module ParticipantImportExport
     end
 
     # Enroll the account once. An existing participant can update their roster fields in update mode.
-    def create_from_import!(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
+    def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
       attributes = DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
       user = account_for_roster(row, destination, create_missing_users)
       participant, created = enroll(parent_id: destination.id, user: user)
