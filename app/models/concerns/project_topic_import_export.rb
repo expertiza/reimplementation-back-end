@@ -21,8 +21,6 @@ module ProjectTopicImportExport
       ]
     end
 
-    def export_fields = import_fields
-
     def records_for_export(destination:, **)
       destination.project_topics.order(:id)
     end

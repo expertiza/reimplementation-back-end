@@ -33,11 +33,13 @@ module DataTransfer
       :"#{import_destination_model.model_name.singular}_id"
     end
 
+    # By default the same column declarations drive both dialogs.
+    def export_fields = import_fields.select(&:exportable)
+
+    def supports_user_creation? = false
+
     # What an import may do with a row that matches an existing record. First is the default.
     def import_duplicate_actions = [DataTransfer::SKIP, DataTransfer::UPDATE]
-
-    # Entities without a destination are open to this role and above.
-    def import_min_role = 'Instructor'
 
     # Teaching assistants can export course rosters and teams. Editing them by CSV requires an instructor.
     def import_allowed?(user:, destination: nil)
@@ -86,7 +88,7 @@ module DataTransfer
 
     # No destination: a minimum role is enough. With one: the user must manage it.
     def transfer_allowed?(user, destination)
-      return user.at_least?(import_min_role) if import_destination_model.nil?
+      return user.at_least?('Instructor') if import_destination_model.nil?
 
       user.can_transfer?(destination)
     end
@@ -112,10 +114,9 @@ module DataTransfer
   # Ids of the instructors whose records +user+ may see or act for; nil means everyone.
   # Used to filter courses and questionnaires by owner.
   def self.visible_owner_ids(user)
-    return nil if user.role.name == 'Super Administrator'
+    return nil if user.super_admin?
 
-    admin = user.role.all_privileges_of?(Role.find_by(name: 'Administrator'))
-    admin ? user.self_and_descendant_ids : [user.id]
+    user.at_least?('Administrator') ? user.self_and_descendant_ids : [user.id]
   end
 
   # When headers are present, match their normalized spelling to field keys or aliases.
@@ -359,7 +360,7 @@ module DataTransfer
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
         available_actions_on_dup: entity.import_duplicate_actions,
-        supports_user_creation: entity.respond_to?(:supports_user_creation?) && entity.supports_user_creation?
+        supports_user_creation: entity.supports_user_creation?
       )
     end
 

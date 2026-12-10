@@ -24,8 +24,6 @@ module QuestionnaireImportExport
       ]
     end
 
-    def export_fields = import_fields
-
     # Select questionnaires owned by instructors visible to the caller, in ID order.
     # Preload items because each question contributes a separate CSV row.
     def records_for_export(user:, **)

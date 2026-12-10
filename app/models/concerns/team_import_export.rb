@@ -21,8 +21,6 @@ module TeamImportExport
       ]
     end
 
-    def export_fields = import_fields
-
     def records_for_export(destination:, **)
       where(parent_id: destination.id).includes(participants: :user).order(:id)
     end

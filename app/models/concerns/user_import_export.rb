@@ -15,9 +15,9 @@ module UserImportExport
         DataTransfer::Field.build(:username, aliases: %w[user_name login], required: true),
         DataTransfer::Field.build(:name, required: true),
         DataTransfer::Field.build(:email, required: true),
-        DataTransfer::Field.build(:role, label: 'Role'),
-        DataTransfer::Field.build(:institution, label: 'Institution', external: true),
-        DataTransfer::Field.build(:password, label: 'Password', exportable: false),
+        DataTransfer::Field.build(:role),
+        DataTransfer::Field.build(:institution, external: true),
+        DataTransfer::Field.build(:password, exportable: false),
         *FLAGS.map { |f| DataTransfer::Field.build(f) }
       ]
     end
@@ -25,8 +25,6 @@ module UserImportExport
     # Users are create-only: updating an existing account could change a more powerful
     # user's password or role, so an import never touches existing accounts.
     def import_duplicate_actions = [DataTransfer::SKIP]
-
-    def export_fields = import_fields.select(&:exportable)
 
     # Export the caller and users created by anyone in their hierarchy, ordered by ID.
     def records_for_export(user:, **)
@@ -60,8 +58,6 @@ module UserImportExport
 
     private
 
-    def super_admin?(user) = user.role.name == 'Super Administrator'
-
     # A user may only create accounts with a role strictly below their own
     # (a super administrator may also create other super administrators).
     def role_for(name, importer)
@@ -69,7 +65,7 @@ module UserImportExport
       role = Role.where('LOWER(name) = ?', name.to_s.downcase).first
       raise DataTransfer::RowError.new("unknown role '#{name}'", field: 'role') unless role
 
-      allowed = importer.role.all_privileges_of?(role) && (role != importer.role || super_admin?(importer))
+      allowed = importer.role.all_privileges_of?(role) && (role != importer.role || importer.super_admin?)
       raise DataTransfer::RowError.new("you cannot assign the role '#{role.name}'", field: 'role') unless allowed
 
       role
@@ -86,10 +82,8 @@ module UserImportExport
   end
 
   def export_value(key)
-    case key
-    when 'role' then role&.name
-    when 'institution' then institution&.name
-    else public_send(key)
-    end
+    return public_send(key)&.name if %w[role institution parent].include?(key)
+
+    super
   end
 end

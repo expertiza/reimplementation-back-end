@@ -36,7 +36,7 @@ class ImportController < ImportExportController
   def allow_roster_account_creation?(transfer)
     return true unless bool_param(:create_missing_users, default: false)
 
-    unless transfer.entity.respond_to?(:supports_user_creation?) && transfer.entity.supports_user_creation?
+    unless transfer.entity.supports_user_creation?
       render_error("#{params[:class]} imports cannot create users")
       return false
     end
