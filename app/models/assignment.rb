@@ -24,7 +24,12 @@ class Assignment < ApplicationRecord
   validates :name, presence: true
 
   # Virtual attributes not backed by a DB column
-  attr_accessor :title, :description
+  attr_accessor :title, :description, :creator
+
+  # For a request from a creator, use the course instructor or the creator for a standalone assignment.
+  before_validation on: :create, if: :creator do
+    self.instructor_id = course&.instructor_id || creator.id
+  end
 
   # Map frontend field names to the actual DB column names
   alias_attribute :review_strategy, :review_assignment_strategy
@@ -144,18 +149,16 @@ class Assignment < ApplicationRecord
     participant
   end
 
-  # Create under the course instructor (or the creator for a standalone assignment).
-  # A requested roster copy and the assignment are saved together.
-  def self.create_with_course_roster(attributes, creator:, copy_roster:)
+  # Create an assignment and enroll its course participants in one transaction.
+  def self.create_with_roster(attributes)
     assignment = new(attributes)
-    assignment.instructor_id = assignment.course&.instructor_id || creator.id
-    if copy_roster && assignment.course.nil?
+    unless assignment.course
       assignment.errors.add(:base, 'The assignment must belong to a course to import its participants')
       return assignment
     end
 
     transaction do
-      assignment.enroll_course_participants if assignment.save && copy_roster
+      assignment.enroll_course_participants if assignment.save
     end
     assignment
   end

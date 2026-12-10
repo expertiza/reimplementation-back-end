@@ -768,7 +768,7 @@ RSpec.describe 'Assignments API', type: :request do
       end
     end
 
-    context 'when import_course_participants is set' do
+    context 'with a participant on the course roster' do
       let(:student) do
         User.create!(username: 'stu', name: 'Stu', email: 'stu@example.com', password: 'password',
                      role_id: @roles[:student].id, institution_id: institution.id)
@@ -780,6 +780,12 @@ RSpec.describe 'Assignments API', type: :request do
         post '/assignments',
              params: { assignment: { name: name, course_id: course.id }, import_course_participants: true }.to_json,
              headers: { 'Content-Type' => 'application/json', 'Authorization' => Authorization() }
+      end
+
+      it 'leaves the assignment roster empty when the roster copy is omitted' do
+        post_assignment(name: 'Without Roster', course_id: course.id)
+        expect(response).to have_http_status(:created)
+        expect(Assignment.find(JSON.parse(response.body)['id']).participants).to be_empty
       end
 
       it "enrolls the course's participants in the new assignment" do

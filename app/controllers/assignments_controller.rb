@@ -51,9 +51,12 @@ class AssignmentsController < ApplicationController
 
   # POST /assignments
   def create
-    assignment = Assignment.create_with_course_roster(
-      assignment_params, creator: current_user, copy_roster: import_course_participants?
-    )
+    attributes = assignment_params.merge(creator: current_user)
+    assignment = if import_course_participants?
+                   Assignment.create_with_roster(attributes)
+                 else
+                   Assignment.create(attributes)
+                 end
     if assignment.persisted?
       render json: assignment, status: :created
     else
