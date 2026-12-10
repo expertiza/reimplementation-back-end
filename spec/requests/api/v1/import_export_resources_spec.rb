@@ -355,6 +355,11 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(json['errors'].first['row']).to eq(4)
     end
 
+    it 'reports the start of a multiline record and the physical line of the next error' do
+      import('Questionnaire', "name,type\r\n\"First\r\nquestion\",Nonsense\r\n\r\nNext,Nonsense")
+      expect(json.fetch('errors').pluck('row')).to eq([2, 5])
+    end
+
     it 'rejects two columns that map to the same field' do
       import('Questionnaire', "name,Name,type\nA,B,Review\n")
       expect(response).to have_http_status(:unprocessable_entity)

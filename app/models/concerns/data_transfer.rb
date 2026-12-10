@@ -216,12 +216,11 @@ module DataTransfer
     # real line number (also after blank or multi-line records).
     def read_table
       csv = CSV.new(read_text, headers: false)
+      source_line = 1
       csv.each_with_object([]) do |cells, table|
-        next if cells.empty? # blank line
-
-        # lineno is the line where the record ENDS; subtract the line breaks inside quoted
-        # cells to get the line where it starts.
-        table << [csv.lineno - cells.sum { |c| c.to_s.count("\n") }, cells]
+        table << [source_line, cells] unless cells.empty?
+        # CSV#line contains the raw record, including newlines inside quoted cells.
+        source_line += csv.line.scan(/\r\n|[\r\n]/).size
       end
     rescue CSV::MalformedCSVError => e
       raise FileError, "Malformed CSV: #{e.message}"
