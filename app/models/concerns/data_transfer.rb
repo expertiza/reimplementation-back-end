@@ -4,7 +4,7 @@ require 'csv'
 
 # CSV import and export, all in this one file. The parts, top to bottom:
 #   Entity defaults (class_methods)  - permissions and duplicate handling every entity includes
-#   constants, errors, Plan          - small shared vocabulary
+#   constants and errors          - small shared vocabulary
 #   Field, attributes_from_row       - how entities declare columns and convert a row's text
 #   CsvReader                        - reads and checks the uploaded file
 #   ImporterExporter                 - the one generic importer/exporter
@@ -59,22 +59,15 @@ module DataTransfer
       row[key].presence || raise(DataTransfer::RowError.new('is required', field: key))
     end
 
-    # Match duplicates within the entity's scope before building a create plan.
-    def plan_for_record(existing, attributes, dup_action, **extra)
-      return DataTransfer::Plan.new(:create, attributes: attributes, **extra) unless existing
-      return DataTransfer::Plan.new(:skip) unless dup_action == DataTransfer::UPDATE
-
-      DataTransfer::Plan.new(:update, record: existing, attributes: attributes, **extra)
-    end
-
-    # Carries out a plan: skip, update the matched record, or run the block that creates one.
-    # The block may return :skipped when it found nothing to create.
-    def run_plan(plan)
-      case plan.action
-      when :skip then :skipped
-      when :update then update_record!(plan.data[:record], plan.data[:attributes])
-      else yield == :skipped ? :skipped : :created
+    # Persist a scoped record using the duplicate action chosen in the import dialog.
+    def save_imported_record!(record, attributes, dup_action)
+      if record.new_record?
+        record.update!(attributes)
+        return :created
       end
+      return :skipped unless dup_action == UPDATE
+
+      update_record!(record, attributes)
     end
 
     # Saves only when something actually changed. Returns :updated or :skipped.
@@ -106,10 +99,6 @@ module DataTransfer
 
   # The user may not import into / export from that destination.
   class NotAllowed < StandardError; end
-
-  # What an entity decided to do with one CSV row: +action+ is :create or :skip and
-  # +data+ is whatever the entity needs to carry that out.
-  Plan = Struct.new(:action, :data)
 
   # Ids of the instructors whose records +user+ may see or act for; nil means everyone.
   # Used to filter courses and questionnaires by owner.
@@ -143,10 +132,9 @@ module DataTransfer
   # import (header matching), export (column selection) and API metadata.
   # +external+ marks columns that come from related records rather than the
   # resource's own table.
-  Field = Struct.new(:key, :label, :aliases, :required, :importable, :exportable, :external, keyword_init: true) do
-    def self.build(key, label: nil, aliases: [], required: false, importable: true, exportable: true, external: false) # rubocop:disable Metrics/ParameterLists
-      new(key: key.to_s, label: label || key.to_s.humanize, aliases: aliases.map(&:to_s), required: required,
-          importable: importable, exportable: exportable, external: external)
+  Field = Struct.new(:key, :aliases, :required, :exportable, :external, keyword_init: true) do
+    def self.build(key, aliases: [], required: false, exportable: true, external: false)
+      new(key: key.to_s, aliases: aliases, required: required, exportable: exportable, external: external)
     end
 
     # Header spellings accepted on import, normalized.
@@ -160,7 +148,7 @@ module DataTransfer
   # and +integers+ become numbers. Blank cells are left out so the model's defaults apply;
   # a value that cannot be converted raises a RowError naming its column.
   def self.attributes_from_row(row, strings: [], booleans: [], integers: [])
-    text = row.slice(*strings.map(&:to_s)).select { |_, v| v.present? }.symbolize_keys
+    text = row.slice(*strings.map(&:to_s)).compact_blank.symbolize_keys
     text.merge(convert_columns(row, booleans) { |v, col| to_boolean(v, col) })
         .merge(convert_columns(row, integers) { |v, col| to_integer(v, col) })
   end
@@ -184,10 +172,7 @@ module DataTransfer
 
   # Applies the block to each listed column that has a value, as {column_symbol => converted}.
   def self.convert_columns(row, columns)
-    columns.each_with_object({}) do |column, out|
-      raw = row[column.to_s]
-      out[column.to_sym] = yield(raw, column.to_s) if raw.present?
-    end
+    row.slice(*columns.map(&:to_s)).compact_blank.to_h { |key, value| [key.to_sym, yield(value, key)] }
   end
   private_class_method :to_boolean, :to_integer, :convert_columns
 
@@ -308,15 +293,8 @@ module DataTransfer
     end
 
     # URL name => entity class name.
-    SHARED_ENTITIES = {
-      'AssignmentParticipant' => 'AssignmentParticipant',
-      'CourseParticipant' => 'CourseParticipant',
-      'User' => 'User',
-      'Team' => 'AssignmentTeam',
-      'CourseTeam' => 'CourseTeam',
-      'ProjectTopic' => 'ProjectTopic',
-      'Questionnaire' => 'Questionnaire'
-    }.freeze
+    SHARED_ENTITIES = %w[AssignmentParticipant CourseParticipant User CourseTeam ProjectTopic Questionnaire]
+                      .index_by(&:itself).merge('Team' => 'AssignmentTeam').freeze
 
     IMPORT_ENTITIES = SHARED_ENTITIES.merge('Item' => 'Item').freeze
     EXPORT_ENTITIES = SHARED_ENTITIES.merge('Course' => 'Course').freeze
@@ -399,12 +377,12 @@ module DataTransfer
     # Selected columns retain their requested order. By default include all declared export
     # fields, including required, optional and related-record columns.
     def export(columns: nil)
-      fields = export_columns(columns)
+      keys = export_columns(columns)
       CSV.generate do |csv|
-        csv << fields.map(&:key)
+        csv << keys
         records = @entity.records_for_export(destination: @destination, user: @user)
         each_record(records) do |record|
-          record.export_rows(columns: fields.map(&:key)).each { |cells| csv << cells.map { |c| sanitize(c) } }
+          record.export_rows(columns: keys).each { |cells| csv << cells.map { |c| sanitize(c) } }
         end
       end
     end
@@ -470,14 +448,13 @@ module DataTransfer
     end
 
     # Resolve field keys in the requested order, defaulting to all fields and rejecting unknown keys.
-
     def export_columns(columns)
-      available = @entity.export_fields.index_by(&:key)
-      keys = columns.presence ? Array(columns).map(&:to_s) : available.keys
-      unknown = keys - available.keys
+      available = @entity.export_fields.map(&:key)
+      keys = columns.presence ? Array(columns).map(&:to_s) : available
+      unknown = keys - available
       raise ArgumentError, "Unknown export columns: #{unknown.join(', ')}" unless unknown.empty?
 
-      keys.map { |k| available[k] }
+      keys
     end
 
     # find_each batches by primary key and ignores any order the entity declared, so it

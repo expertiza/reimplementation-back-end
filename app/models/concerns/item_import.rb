@@ -20,26 +20,24 @@ module ItemImport
     # Questionnaire CSVs can omit questions and use "type" for the questionnaire type.
     def csv_fields(standalone:)
       [
-        DataTransfer::Field.build(:seq, label: 'Question number', aliases: %w[position number item_number]),
-        DataTransfer::Field.build(:txt, label: 'Question text', aliases: %w[question text item_text],
-                                        required: standalone),
-        DataTransfer::Field.build(:item_type, label: 'Question type', required: standalone,
-                                              aliases: standalone ? %w[type] : []),
-        DataTransfer::Field.build(:weight, label: 'Weight'),
-        DataTransfer::Field.build(:size, label: 'Size'),
-        DataTransfer::Field.build(:alternatives, label: 'Alternatives'),
-        DataTransfer::Field.build(:break_before, label: 'Break before'),
-        DataTransfer::Field.build(:min_label, label: 'Min label'),
-        DataTransfer::Field.build(:max_label, label: 'Max label')
+        DataTransfer::Field.build(:seq, aliases: %w[position number item_number]),
+        DataTransfer::Field.build(:txt, aliases: %w[question text item_text], required: standalone),
+        DataTransfer::Field.build(:item_type, required: standalone, aliases: standalone ? %w[type] : []),
+        *%w[weight size alternatives break_before min_label max_label].map { |key| DataTransfer::Field.build(key) }
       ]
     end
 
     def create_from_import!(row, destination:, dup_action:, **)
       required_value(row, 'txt')
-      attributes = import_attributes(row)
-      existing = destination.items.find_by(seq: attributes[:seq]) if attributes[:seq]
-      plan = plan_for_record(existing, attributes, dup_action)
-      run_plan(plan) { destination.items.create!(attributes.reverse_merge(break_before: false)) }
+      save_csv_item!(destination, import_attributes(row), dup_action)
+    end
+
+    # Rows with a sequence can match an item in this questionnaire. An unnumbered row appends.
+    def save_csv_item!(questionnaire, attributes, dup_action)
+      items = questionnaire.items
+      item = attributes[:seq] ? items.find_or_initialize_by(seq: attributes[:seq]) : items.build
+      item.break_before = false if item.new_record?
+      save_imported_record!(item, attributes, dup_action)
     end
   end
 end

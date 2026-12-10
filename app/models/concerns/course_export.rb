@@ -9,12 +9,10 @@ module CourseExport
     # Columns offered by the course export dialog, including values from associated records.
     def export_fields
       @export_fields ||= [
-        DataTransfer::Field.build(:name, label: 'Name', required: true),
-        DataTransfer::Field.build(:directory_path, label: 'Directory path'),
-        DataTransfer::Field.build(:info, label: 'Info'),
-        DataTransfer::Field.build(:private, label: 'Private'),
-        DataTransfer::Field.build(:institution, label: 'Institution', external: true),
-        DataTransfer::Field.build(:instructor, label: 'Instructor username', external: true)
+        DataTransfer::Field.build(:name, required: true),
+        *%w[directory_path info private].map { |key| DataTransfer::Field.build(key) },
+        DataTransfer::Field.build(:institution, external: true),
+        DataTransfer::Field.build(:instructor, external: true)
       ]
     end
 

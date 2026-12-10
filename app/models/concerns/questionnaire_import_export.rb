@@ -14,12 +14,9 @@ module QuestionnaireImportExport
   class_methods do
     def import_fields
       @import_fields ||= [
-        DataTransfer::Field.build(:name, label: 'Name', required: true),
-        DataTransfer::Field.build(:questionnaire_type, label: 'Type', aliases: %w[type], required: true),
-        DataTransfer::Field.build(:min_item_score, label: 'Min item score'),
-        DataTransfer::Field.build(:max_item_score, label: 'Max item score'),
-        DataTransfer::Field.build(:private, label: 'Private'),
-        DataTransfer::Field.build(:instruction_loc, label: 'Instruction location'),
+        DataTransfer::Field.build(:name, required: true),
+        DataTransfer::Field.build(:questionnaire_type, aliases: %w[type], required: true),
+        *%w[min_item_score max_item_score private instruction_loc].map { |key| DataTransfer::Field.build(key) },
         *Item.csv_fields(standalone: false)
       ]
     end
@@ -31,71 +28,43 @@ module QuestionnaireImportExport
       (owners ? where(instructor_id: owners) : all).includes(:items).order(:id)
     end
 
-    # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
+    # The first row for each name supplies the questionnaire attributes. Subsequent
+    # rows in the same file contribute questions to that questionnaire.
+    def create_from_import!(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
+      item = Item.import_attributes(row)
+      return save_item(state[name], item, dup_action) if state.key?(name)
 
-      item = Item.import_attributes(row)&.reverse_merge(break_before: false)
-      # +state+ holds the questionnaires already handled earlier in this same file, by name:
-      # their other rows just add (or update) a question.
-      return DataTransfer::Plan.new(:add_item, item: item) if state[name]
+      questionnaire = find_by(name: name, instructor_id: user.id)
+      return :skipped if questionnaire && dup_action != DataTransfer::UPDATE
 
-      existing = find_by(name: name, instructor_id: user.id)
-      return plan_for_record(existing, update_attributes_for(row), dup_action, item: item) if existing
-
-      DataTransfer::Plan.new(:create, name: name, item: item, attributes: attributes_for(row, name, user))
-    end
-
-    # Creates the questionnaire on its first row (or updates an existing one) and adds or
-    # updates a question for every row that has one. Returns :created, :updated or :skipped.
-    def create_from_import!(row, user:, state: {}, dup_action: DataTransfer::SKIP, **options)
-      plan = prepare_import(row, user: user, state: state, dup_action: dup_action, **options)
-      case plan.action
-      when :skip then :skipped
-      when :add_item then save_item(state[row['name']], plan.data[:item], dup_action) || :skipped
-      when :update then update_questionnaire(plan, state, row['name'], dup_action)
-      else create_questionnaire(plan, state, dup_action)
-      end
+      questionnaire ||= build_questionnaire(row, name, user)
+      result = save_imported_record!(questionnaire, questionnaire_attributes(row), dup_action)
+      item_result = save_item(questionnaire, item, dup_action, fallback: result)
+      state[name] = questionnaire
+      result == :created ? :created : item_result
     end
 
     private
 
-    def create_questionnaire(plan, state, dup_action)
-      type = plan.data[:attributes][:questionnaire_type]
-      questionnaire = state[plan.data[:name]] = type.constantize.create!(plan.data[:attributes])
-      save_item(questionnaire, plan.data[:item], dup_action)
-      :created
-    end
-
-    def update_questionnaire(plan, state, name, dup_action)
-      questionnaire = state[name] = plan.data[:record]
-      result = update_record!(questionnaire, plan.data[:attributes])
-      save_item(questionnaire, plan.data[:item], dup_action) || result
-    end
-
-    # An update only changes the columns the row provides (the type of a questionnaire never changes).
-    def update_attributes_for(row)
+    def questionnaire_attributes(row)
       DataTransfer.attributes_from_row(row, strings: %w[instruction_loc], booleans: %w[private],
                                             integers: %w[min_item_score max_item_score])
     end
 
-    def attributes_for(row, name, user)
+    def build_questionnaire(row, name, user)
       type = normalized_type(row['questionnaire_type'])
-      { min_item_score: 0, max_item_score: 5 }
-        .merge(DataTransfer.attributes_from_row(row, strings: %w[instruction_loc], booleans: %w[private],
-                                                     integers: %w[min_item_score max_item_score]))
-        .merge(name: name, instructor_id: user.id, questionnaire_type: type)
+      type.constantize.new(name: name, instructor_id: user.id, questionnaire_type: type,
+                           min_item_score: 0, max_item_score: 5)
     end
 
-    # "Review" and "Review Questionnaire" both mean ReviewQuestionnaire.
-    # Adds the question, or (when updating) changes the one at the same position (seq).
-    # Returns :created, :updated, or nil when the row has no question.
-    def save_item(questionnaire, attributes, dup_action)
-      return nil unless attributes
+    # A new questionnaire can contain multiple questions at the same position.
+    # Only update mode uses the sequence to find an existing question.
+    def save_item(questionnaire, attributes, dup_action, fallback: :skipped)
+      return fallback unless attributes
 
-      existing = dup_action == DataTransfer::UPDATE && attributes[:seq] &&
-                 questionnaire.items.find_by(seq: attributes[:seq])
-      return update_record!(existing, attributes) if existing
+      attributes = attributes.reverse_merge(break_before: false)
+      return Item.save_csv_item!(questionnaire, attributes, dup_action) if dup_action == DataTransfer::UPDATE
 
       questionnaire.items.create!(attributes)
       :created

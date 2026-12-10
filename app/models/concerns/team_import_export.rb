@@ -15,9 +15,8 @@ module TeamImportExport
 
     def import_fields
       @import_fields ||= [
-        DataTransfer::Field.build(:name, label: 'Team name', aliases: %w[team_name teamname], required: true),
-        DataTransfer::Field.build(:members, label: 'Member usernames', aliases: %w[member_usernames usernames],
-                                            external: true)
+        DataTransfer::Field.build(:name, aliases: %w[team_name teamname], required: true),
+        DataTransfer::Field.build(:members, aliases: %w[member_usernames usernames], external: true)
       ]
     end
 
@@ -25,42 +24,31 @@ module TeamImportExport
       where(parent_id: destination.id).includes(participants: :user).order(:id)
     end
 
-    # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, **)
+    # Resolve roster members first. Updating a team adds only members who are missing.
+    def create_from_import!(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
-      usernames = row['members'].to_s.split(MEMBER_SEPARATOR).reject(&:empty?)
-      members = usernames.map { |username| find_member(destination, username) }
-      existing = find_by(parent_id: destination.id, name: name)
-      plan_for_record(existing, { name: name }, dup_action, members: members)
-    end
+      members = roster_members(destination, row['members'])
+      team = find_or_initialize_by(parent_id: destination.id, name: name)
+      created = team.new_record?
+      return :skipped unless created || dup_action == DataTransfer::UPDATE
 
-    # Creates the team and adds its members; for an existing team (update) it adds the listed
-    # members that are not on it yet. Returns :created, :updated or :skipped.
-    def create_from_import!(row, destination:, **options)
-      plan = prepare_import(row, destination: destination, **options)
-      return :skipped if plan.action == :skip
+      team.save! if created
+      added = members.count { |member| add_imported_member(team, member) }
+      return :created if created
 
-      if plan.action == :update
-        return add_members(plan.data[:record], plan.data[:members]).positive? ? :updated : :skipped
-      end
-
-      team = create!(plan.data[:attributes].merge(parent_id: destination.id))
-      add_members(team, plan.data[:members])
-      :created
+      added.positive? ? :updated : :skipped
     end
 
     private
+
+    def roster_members(destination, names)
+      names.to_s.split(MEMBER_SEPARATOR).reject(&:empty?).map { |name| find_member(destination, name) }
+    end
 
     def find_member(destination, username)
       destination.participants.joins(:user).find_by(users: { username: username }) ||
         raise(DataTransfer::RowError.new("#{username} is not a participant in this #{destination.model_name.singular}",
                                          field: 'members'))
-    end
-
-    # Adds the members and returns how many were newly added. The team's own rules (must be a
-    # participant, not full, ...) decide whether each one works; someone already on it is not an error.
-    def add_members(team, members)
-      members.count { |member| add_imported_member(team, member) }
     end
 
     def add_imported_member(team, member)

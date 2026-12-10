@@ -11,13 +11,10 @@ module ProjectTopicImportExport
 
     def import_fields
       @import_fields ||= [
-        DataTransfer::Field.build(:topic_identifier, label: 'Topic identifier', aliases: %w[topic_id identifier]),
-        DataTransfer::Field.build(:topic_name, label: 'Topic name', aliases: %w[name], required: true),
-        DataTransfer::Field.build(:max_choosers, label: 'Max choosers', aliases: %w[num_slots slots]),
-        DataTransfer::Field.build(:category, label: 'Category'),
-        DataTransfer::Field.build(:description, label: 'Description'),
-        DataTransfer::Field.build(:link, label: 'Link'),
-        DataTransfer::Field.build(:micropayment, label: 'Micropayment')
+        DataTransfer::Field.build(:topic_identifier, aliases: %w[topic_id identifier]),
+        DataTransfer::Field.build(:topic_name, aliases: %w[name], required: true),
+        DataTransfer::Field.build(:max_choosers, aliases: %w[num_slots slots]),
+        *%w[category description link micropayment].map { |key| DataTransfer::Field.build(key) }
       ]
     end
 
@@ -25,31 +22,14 @@ module ProjectTopicImportExport
       destination.project_topics.order(:id)
     end
 
-    # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, **)
+    # Match by identifier when supplied, otherwise by topic name within the assignment.
+    def create_from_import!(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'topic_name')
-
-      values = DataTransfer.attributes_from_row(row, strings: %w[topic_identifier category description link],
-                                                     integers: %w[max_choosers micropayment]).merge(topic_name: name)
-      existing = existing_topic(row, destination, name)
-      plan_for_record(existing, values, dup_action)
-    end
-
-    # Creates the topic, or updates an existing one. Returns :created, :updated or :skipped.
-    def create_from_import!(row, destination:, **options)
-      plan = prepare_import(row, destination: destination, **options)
-      run_plan(plan) { destination.project_topics.create!(plan.data[:attributes]) }
-    end
-
-    private
-
-    def existing_topic(row, destination, name)
-      topics = destination.project_topics
-      if row['topic_identifier'].present?
-        topics.find_by(topic_identifier: row['topic_identifier'])
-      else
-        topics.find_by(topic_name: name)
-      end
+      match = row['topic_identifier'].present? ? { topic_identifier: row['topic_identifier'] } : { topic_name: name }
+      topic = destination.project_topics.find_or_initialize_by(match)
+      attributes = DataTransfer.attributes_from_row(row, strings: %w[topic_identifier category description link],
+                                                         integers: %w[max_choosers micropayment])
+      save_imported_record!(topic, attributes.merge(topic_name: name), dup_action)
     end
   end
 end
