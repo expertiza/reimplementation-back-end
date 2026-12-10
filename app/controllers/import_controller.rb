@@ -9,10 +9,7 @@ class ImportController < ImportExportController
   end
 
   # POST /import/:class (multipart)
-  # csv_file supplies the rows. Headers or ordered_fields map cells to fields.
-  # validate_only previews the import and dup_action controls existing records.
   # Scoped imports identify their destination by assignment_id, course_id or questionnaire_id.
-  # Roster imports can also request creation of missing student accounts.
   def import
     transfer = DataTransfer::ImporterExporter.for(params[:class], params: params, user: current_user,
                                                                   action: :import)
@@ -20,10 +17,19 @@ class ImportController < ImportExportController
     return render_error('csv_file is required') unless file.respond_to?(:read)
     return unless allow_roster_account_creation?(transfer)
 
-    result = transfer.import(io: file, validate_only: bool_param(:validate_only, default: false),
-                             use_headers: bool_param(:use_headers, default: true),
-                             ordered_fields: parse_ordered_fields, dup_action: params[:dup_action],
-                             create_missing_users: bool_param(:create_missing_users, default: false))
+    result = transfer.import(
+      io: file,
+      # Preview the changes and report row errors without saving anything.
+      validate_only: bool_param(:validate_only, default: false),
+      # By default, the first CSV row names the columns. Set to false if it contains data.
+      use_headers: bool_param(:use_headers, default: true),
+      # For a headerless file, supply field names in column order, e.g. ["username", "email"].
+      ordered_fields: parse_ordered_fields,
+      # Skip matching records by default, or update them if this import supports updates.
+      dup_action: params[:dup_action],
+      # Roster imports can create a student account for an unknown username. By default the row gets an error.
+      create_missing_users: bool_param(:create_missing_users, default: false)
+    )
     failed = result.errors.any? && !result.validate_only
     render json: result.to_h.merge(message: message_for(result)), status: failed ? :unprocessable_entity : :ok
   rescue DataTransfer::FileError, ArgumentError => e
