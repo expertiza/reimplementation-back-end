@@ -20,37 +20,30 @@ module QuestionnaireImportExport
         DataTransfer::Field.build(:max_item_score, label: 'Max item score'),
         DataTransfer::Field.build(:private, label: 'Private'),
         DataTransfer::Field.build(:instruction_loc, label: 'Instruction location'),
-        DataTransfer::Field.build(:seq, label: 'Question number', aliases: %w[position number]),
-        DataTransfer::Field.build(:txt, label: 'Question text', aliases: %w[question text]),
-        DataTransfer::Field.build(:item_type, label: 'Question type'),
-        DataTransfer::Field.build(:weight, label: 'Weight'),
-        DataTransfer::Field.build(:size, label: 'Size'),
-        DataTransfer::Field.build(:alternatives, label: 'Alternatives'),
-        DataTransfer::Field.build(:break_before, label: 'Break before'),
-        DataTransfer::Field.build(:min_label, label: 'Min label'),
-        DataTransfer::Field.build(:max_label, label: 'Max label')
+        *Item.csv_fields(standalone: false)
       ]
     end
 
     def export_fields = import_fields
 
-    def export_scope(user:, **)
+    # Select questionnaires owned by instructors visible to the caller, in ID order.
+    # Preload items because each question contributes a separate CSV row.
+    def records_for_export(user:, **)
       owners = DataTransfer.visible_owner_ids(user)
       (owners ? where(instructor_id: owners) : all).includes(:items).order(:id)
     end
 
     # Validates one row and says what to do with it, without saving anything.
     def prepare_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
-      name = row['name'].to_s
-      raise DataTransfer::RowError.new('is required', field: 'name') if name.empty?
+      name = required_value(row, 'name')
 
-      item = Item.import_attributes(row)
+      item = Item.import_attributes(row)&.reverse_merge(break_before: false)
       # +state+ holds the questionnaires already handled earlier in this same file, by name:
       # their other rows just add (or update) a question.
       return DataTransfer::Plan.new(:add_item, item: item) if state[name]
 
       existing = find_by(name: name, instructor_id: user.id)
-      return duplicate_plan(existing, update_attributes_for(row), dup_action, item: item) if existing
+      return plan_for_record(existing, update_attributes_for(row), dup_action, item: item) if existing
 
       DataTransfer::Plan.new(:create, name: name, item: item, attributes: attributes_for(row, name, user))
     end

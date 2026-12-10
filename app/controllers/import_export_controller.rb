@@ -2,9 +2,10 @@
 
 # Shared by ImportController and ExportController: turns the data-transfer errors into HTTP
 # responses and parses the request options both endpoints accept.
-class DataTransferController < ApplicationController
+class ImportExportController < ApplicationController
   rescue_from DataTransfer::UnsupportedClass do |e|
-    render json: { error: e.message, supported: DataTransfer::ImporterExporter::ENTITIES.keys }, status: :not_found
+    supported = DataTransfer::ImporterExporter.entities_for(controller_name.to_sym).keys
+    render json: { error: e.message, supported: supported }, status: :not_found
   end
   rescue_from DataTransfer::MissingDestination do |e|
     render json: { error: e.message }, status: :unprocessable_entity

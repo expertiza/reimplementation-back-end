@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Item < ApplicationRecord
+  include ItemImport
+
   # All valid item types supported by the application.
   # Used by ItemsController#types to return the list to the front-end,
   # and can be used elsewhere for validation or display.
@@ -24,8 +26,7 @@ class Item < ApplicationRecord
 
     attributes = DataTransfer.attributes_from_row(row, strings: %w[size alternatives min_label max_label],
                                                        booleans: %w[break_before], integers: %w[weight seq])
-    attributes.reverse_merge(break_before: false)
-              .merge(txt: row['txt'].to_s, item_type: import_item_type(row['item_type']))
+    attributes.merge(txt: row['txt'].to_s, item_type: import_item_type(row['item_type']))
   end
 
   def self.import_item_type(raw)

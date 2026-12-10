@@ -30,7 +30,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
   end
 
   describe 'authorization' do
-    %w[User Course Questionnaire].each do |klass|
+    %w[User Questionnaire].each do |klass|
       it "keeps students and TAs out of #{klass} import/export" do
         [student, ta].each do |u|
           import(klass, "name\nx\n", user: u)
@@ -41,35 +41,30 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       end
     end
 
-    it 'keeps another instructor out of an assignment\'s topics and teams and a course\'s assignments' do
+    it 'keeps another instructor out of an assignment\'s topics and teams' do
       a = Assignment.create!(name: 'A', instructor_id: owner.id)
       %w[ProjectTopic Team].each do |klass|
         import(klass, "name\nx\n", user: other, assignment_id: a.id)
         expect(response).to have_http_status(:forbidden)
       end
-      c = create(:course, instructor: owner, institution: institution)
-      import('Assignment', "name\nx\n", user: other, course_id: c.id)
-      expect(response).to have_http_status(:forbidden)
-      import('Assignment', "name\nx\n", user: ta, course_id: c.id)
-      expect(response).to have_http_status(:forbidden)
     end
 
     it 'rejects classes that are not supported and lists the ones that are' do
       get '/import/Nope', headers: headers_for(owner)
       expect(response).to have_http_status(:not_found)
       expect(json['supported']).to match_array(
-        %w[AssignmentParticipant CourseParticipant User Course Assignment Team CourseTeam ProjectTopic Questionnaire]
+        %w[AssignmentParticipant CourseParticipant User Team CourseTeam ProjectTopic Questionnaire Item]
       )
     end
 
     it 'serves metadata for every supported class' do
       json_keys = %w[mandatory_fields optional_fields external_fields]
-      DataTransfer::ImporterExporter::ENTITIES.each_key do |name|
-        get "/import/#{name}", headers: headers_for(owner)
-        expect(response).to have_http_status(:ok)
-        expect(json.keys).to include(*json_keys)
-        get "/export/#{name}", headers: headers_for(owner)
-        expect(response).to have_http_status(:ok)
+      %i[import export].each do |action|
+        DataTransfer::ImporterExporter.entities_for(action).each_key do |name|
+          get "/#{action}/#{name}", headers: headers_for(owner)
+          expect(response).to have_http_status(:ok)
+          expect(json.keys).to include(*json_keys)
+        end
       end
     end
   end
@@ -121,6 +116,27 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(json['errors'].first).to include('field' => 'institution')
     end
 
+    it 'exports all generations of descendants and excludes unrelated users in the same institution' do
+      child = create(:user, role: roles[:student], parent_id: owner.id)
+      names = export('User', user: admin).map { |row| row['username'] }
+      expect(names).to include(admin.username, owner.username, child.username)
+      expect(names).not_to include(other.username)
+    end
+
+    it 'uses the same creator hierarchy for the super administrator' do
+      root = create(:user, role: roles[:super_admin])
+      admin.update!(parent: root)
+      names = export('User', user: root).map { |row| row['username'] }
+      expect(names).to include(root.username, admin.username, owner.username)
+      expect(names).not_to include(other.username)
+    end
+
+    it 'requires the name header when importing user accounts' do
+      import('User', "username,full_name,email\nlegacy,Legacy Name,legacy@example.com\n")
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(json.fetch('errors')).to include(a_hash_including('field' => 'name'))
+    end
+
     it 'only exports users the exporter manages' do
       create(:user, username: 'mine', role: roles[:student], parent_id: owner.id)
       create(:user, username: 'theirs', role: roles[:student], parent_id: other.id)
@@ -131,36 +147,20 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
   end
 
   describe 'Course and Assignment' do
-    it 'imports courses, then assignments inside a course, and exports both' do
-      import('Course', "name,private\nECE517,true\nCSC316,false\n")
-      expect(response).to have_http_status(:ok), response.body
-      course = Course.find_by(name: 'ECE517')
-      expect(course).to have_attributes(instructor_id: owner.id, private: true, directory_path: 'ece517',
-                                        institution_id: institution.id)
+    %w[/import/Assignment /export/Assignment /import/Course].each do |path|
+      it "rejects metadata and transfers for #{path}" do
+        get path, headers: headers_for(owner)
+        expect(response).to have_http_status(:not_found)
+        expect(json.fetch('supported')).not_to include(path.split('/').last)
 
-      import('Assignment', "name,has_teams,max_team_size\nHW1,true,3\nHW2,false,\n", course_id: course.id)
-      expect(response).to have_http_status(:ok), response.body
-      expect(Assignment.find_by(name: 'HW1')).to have_attributes(course_id: course.id, instructor_id: owner.id,
-                                                                 has_teams: true, max_team_size: 3)
-
-      expect(export('Course').map { |r| r['name'] }).to match_array(%w[ECE517 CSC316])
-      expect(export('Assignment', course_id: course.id).map { |r| r['name'] }).to eq(%w[HW1 HW2])
+        post path, params: { csv_file: csv("name\nExample\n") }, headers: headers_for(owner)
+        expect(response).to have_http_status(:not_found)
+      end
     end
 
-    it 'skips existing courses and assignments, and requires an existing course for assignments' do
-      import('Course', "name\nOnce\n")
-      import('Course', "name\nOnce\n")
-      expect(json).to include('created' => 0, 'skipped' => 1)
-
-      import('Assignment', "name\nHW\n")
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-
-    it 'only lets an instructor act for others they manage, and rejects unknown institutions' do
-      import('Course', "name,instructor\nX,#{other.username}\n")
-      expect(json['message']).to include('cannot import on behalf of')
-      import('Course', "name,institution\nY,Nowhere\n")
-      expect(json['errors'].first).to include('field' => 'institution')
+    it 'serves course export metadata' do
+      get '/export/Course', headers: headers_for(owner)
+      expect(json.fetch('mandatory_fields')).to include('name')
     end
 
     it 'only exports courses the exporter manages' do
@@ -170,9 +170,44 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     end
   end
 
+  describe 'Item' do
+    let(:questionnaire) do
+      Questionnaire.create!(name: 'Existing', instructor_id: owner.id, questionnaire_type: 'ReviewQuestionnaire',
+                            min_item_score: 0, max_item_score: 5)
+    end
+    let(:rows) { "item number,item text,type,break_before\n3,First question,Criterion,true\n" }
+
+    it 'imports into the selected questionnaire and respects the duplicate action' do
+      get '/import/Item', headers: headers_for(owner)
+      expect(json['mandatory_fields']).to match_array(%w[txt item_type])
+      import('Item', rows, questionnaire_id: questionnaire.id)
+      expect(json).to include('created' => 1)
+      import('Item', rows, questionnaire_id: questionnaire.id)
+      expect(json).to include('skipped' => 1)
+      import('Item', "seq,txt,item_type\n3,Updated,Text area\n", questionnaire_id: questionnaire.id,
+                                                                 dup_action: 'UpdateExistingRecordAction')
+      expect(json).to include('updated' => 1)
+      expect(questionnaire.items.sole).to have_attributes(seq: 3, txt: 'Updated', break_before: true)
+    end
+
+    it 'requires a destination the importer manages' do
+      import('Item', rows)
+      expect(response).to have_http_status(:unprocessable_entity)
+      import('Item', rows, questionnaire_id: questionnaire.id, user: other)
+      expect(response).to have_http_status(:forbidden)
+      expect(questionnaire.items).to be_empty
+    end
+
+    it 'rolls back the file when a later item has an invalid type' do
+      import('Item', "#{rows}4,Second question,Unknown,false\n", questionnaire_id: questionnaire.id)
+      expect(json['errors'].first).to include('row' => 3, 'field' => 'item_type')
+      expect(questionnaire.items).to be_empty
+    end
+  end
+
   describe 'Questionnaire' do
     let(:rows) do
-      "name,type,min_item_score,max_item_score,seq,txt,item_type,weight,break_before\n" \
+      "name,type,min_item_score,max_item_score,Item Number,Item Text,item_type,weight,break_before\n" \
         "Rubric,Review,0,5,1,Is it clear?,Criterion,2,false\n" \
         "Rubric,,,,2,Comments,Text area,,true\n" \
         "Empty,Review,,,,,,,\n"
@@ -253,6 +288,8 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(AssignmentTeam.find_by(name: 'Team1').participants.map { |p| p.user.username }).to match_array(%w[amy bob])
       expect(export('Team', assignment_id: assignment.id).first['members'].split(';')).to match_array(%w[amy bob])
 
+      elsewhere = create(:assignment)
+      AssignmentParticipant.enroll(parent_id: elsewhere.id, user: student)
       import('Team', "name,members\nTeam2,#{student.username}\n", assignment_id: assignment.id)
       expect(response).to have_http_status(:unprocessable_entity)
       expect(json['message']).to include('is not a participant')
@@ -279,19 +316,6 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     let(:update) { { dup_action: 'UpdateExistingRecordAction' } }
     let!(:course) { create(:course, name: 'ECE517', info: 'old', instructor: owner, institution: institution) }
     let!(:assignment) { Assignment.create!(name: 'A1', instructor_id: owner.id, course_id: course.id) }
-
-    it 'updates courses and assignments from the columns given' do
-      import('Course', "name,info\nECE517,new info\n", **update)
-      expect(json).to include('updated' => 1, 'created' => 0)
-      expect(course.reload).to have_attributes(info: 'new info')
-
-      import('Assignment', "name,max_team_size\nA1,4\n", course_id: course.id, **update)
-      expect(json).to include('updated' => 1)
-      expect(assignment.reload.max_team_size).to eq(4)
-
-      import('Assignment', "name,max_team_size\nA1,4\n", course_id: course.id, **update)
-      expect(json).to include('updated' => 0, 'skipped' => 1) # nothing changed
-    end
 
     it 'updates topics matched by identifier' do
       assignment.project_topics.create!(topic_identifier: 'T1', topic_name: 'Old name', max_choosers: 1)

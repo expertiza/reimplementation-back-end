@@ -148,6 +148,15 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
       expect(alice.reload.name).not_to eq('Ignored Name')
     end
 
+    it 'uses student account defaults when a user CSV is imported as a roster' do
+      result = import("username,name,email,role,password\nnewbie,New Person,new@example.com,Administrator,chosen123\n",
+                      create_missing_users: true)
+      expect(result).to have_attributes(committed: true, users_created: 1)
+      account = User.find_by!(username: 'newbie')
+      expect(account).to have_attributes(role: student_role, parent_id: assignment.instructor_id)
+      expect(account.authenticate('chosen123')).to be(false)
+    end
+
     it 'is idempotent: a second import creates no users or enrollments' do
       import(csv, create_missing_users: true)
 
@@ -174,6 +183,7 @@ create_missing_users: true)
 
       expect(result).to have_attributes(committed: false, users_created: 0)
       expect(User.where(username: %w[newbie other])).to be_empty
+      expect(assignment.participants).to be_empty
     end
 
     it 'does not create an account when the row fails after validation (bad permission value)' do

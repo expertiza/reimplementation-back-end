@@ -1633,8 +1633,41 @@ paths:
         schema:
           type: string
         required: true
+      responses:
+        '200':
+          description: hyperlink submitted
+  "/project_topics/{id}":
+    parameters:
+      - name: id
+        in: path
+        description: id of the sign up topic
+        required: true
+        schema:
+          type: integer
+    put:
+      summary: update a new topic in the sheet
+      tags:
+        - ProjectTopic
+      parameters: [ ]
+      responses:
+        '200':
+          description: successful
+  "/project_topics":
+    post:
+      summary: Create a project topic
+      tags:
+      - ProjectTopic
+      responses:
+        '201':
+          description: created
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
                 topic_identifier:
-                  type: integer
+                  type: string
                 topic_name:
                   type: string
                 max_choosers:
@@ -1652,23 +1685,6 @@ paths:
                 - category
                 - assignment_id
                 - micropayment
-  "/project_topics/{id}":
-    parameters:
-      - name: id
-        in: path
-        description: id of the sign up topic
-        required: true
-        schema:
-          type: integer
-    put:
-      summary: update a new topic in the sheet
-      tags:
-        - ProjectTopic
-      parameters: [ ]
-      responses:
-        '200':
-          description: successful
-    "/project_topics":
     get:
       summary: Get project topics
       parameters:
@@ -2130,8 +2146,8 @@ paths:
       required: true
       schema:
         type: string
-        enum: [AssignmentParticipant, CourseParticipant, Team, ProjectTopic, Questionnaire]
-      description: Resource to import. Participants, teams and topics also need assignment_id (or course_id for CourseParticipant); questionnaires belong to the importing instructor.
+        enum: [AssignmentParticipant, CourseParticipant, Team, CourseTeam, ProjectTopic, Questionnaire, User, Item]
+      description: Roster and team transfers require the corresponding assignment_id or course_id. Topics require assignment_id. Items require questionnaire_id.
     get:
       summary: Importable fields for a resource
       tags:
@@ -2151,6 +2167,9 @@ paths:
             schema:
               type: object
               properties:
+                questionnaire_id:
+                  type: integer
+                  description: Destination questionnaire for an Item import
                 csv_file:
                   type: string
                   format: binary
@@ -2162,8 +2181,8 @@ paths:
                   description: JSON array of field keys, required when use_headers is false
                 dup_action:
                   type: string
-                  enum: [SkipRecordAction]
-                  description: Existing records are always skipped
+                  enum: [SkipRecordAction, UpdateExistingRecordAction]
+                  description: Use one of the duplicate actions listed by the import metadata endpoint.
                 validate_only:
                   type: boolean
                   default: false
@@ -2188,6 +2207,7 @@ paths:
       required: true
       schema:
         type: string
+        enum: [AssignmentParticipant, CourseParticipant, Team, CourseTeam, ProjectTopic, Questionnaire, User, Course]
     get:
       summary: Exportable fields for a resource
       tags:

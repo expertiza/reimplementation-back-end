@@ -23,21 +23,18 @@ module ProjectTopicImportExport
 
     def export_fields = import_fields
 
-    def export_scope(destination:, **)
+    def records_for_export(destination:, **)
       destination.project_topics.order(:id)
     end
 
     # Validates one row and says what to do with it, without saving anything.
     def prepare_import(row, destination:, dup_action: DataTransfer::SKIP, **)
-      name = row['topic_name'].to_s
-      raise DataTransfer::RowError.new('is required', field: 'topic_name') if name.empty?
+      name = required_value(row, 'topic_name')
 
       values = DataTransfer.attributes_from_row(row, strings: %w[topic_identifier category description link],
                                                      integers: %w[max_choosers micropayment]).merge(topic_name: name)
       existing = existing_topic(row, destination, name)
-      return duplicate_plan(existing, values, dup_action) if existing
-
-      DataTransfer::Plan.new(:create, attributes: values)
+      plan_for_record(existing, values, dup_action)
     end
 
     # Creates the topic, or updates an existing one. Returns :created, :updated or :skipped.
@@ -56,10 +53,5 @@ module ProjectTopicImportExport
         topics.find_by(topic_name: name)
       end
     end
-  end
-
-  # One CSV row per topic.
-  def export_rows(columns:)
-    [columns.map { |key| public_send(key) }]
   end
 end

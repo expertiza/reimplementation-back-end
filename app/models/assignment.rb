@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class Assignment < ApplicationRecord
-  include AssignmentImportExport
   include MetricHelper
   has_many :participants, class_name: 'AssignmentParticipant', foreign_key: 'parent_id', dependent: :destroy
   has_many :users, through: :participants, inverse_of: :assignment
@@ -145,22 +144,20 @@ class Assignment < ApplicationRecord
     participant
   end
 
-  # The instructor of an assignment in a course is the course's instructor; otherwise
-  # the +fallback+ user (normally the one creating it).
-  def assign_instructor_from_course(fallback:)
-    self.instructor_id = course&.instructor_id || fallback.id
-  end
-
-  # Saves the assignment and, when +copy_roster+ is true, enrolls everyone in its course
-  # as an AssignmentParticipant. One transaction: a failed enrollment leaves nothing behind.
-  # Returns false (with errors set) when the assignment itself is invalid.
-  def save_with_course_roster(copy_roster: false)
-    transaction do
-      next false unless save
-
-      enroll_course_participants if copy_roster
-      true
+  # Create under the course instructor (or the creator for a standalone assignment).
+  # A requested roster copy and the assignment are saved together.
+  def self.create_with_course_roster(attributes, creator:, copy_roster:)
+    assignment = new(attributes)
+    assignment.instructor_id = assignment.course&.instructor_id || creator.id
+    if copy_roster && assignment.course.nil?
+      assignment.errors.add(:base, 'The assignment must belong to a course to import its participants')
+      return assignment
     end
+
+    transaction do
+      assignment.enroll_course_participants if assignment.save && copy_roster
+    end
+    assignment
   end
 
   # Enrolls the assignment's course participants (existing enrollments are left alone).

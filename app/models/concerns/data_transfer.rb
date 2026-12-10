@@ -13,6 +13,15 @@ require 'csv'
 module DataTransfer
   extend ActiveSupport::Concern
 
+  # Most exports emit a single row. Models may supply values from associated records.
+  def export_rows(columns:)
+    [columns.map { |key| export_value(key) }]
+  end
+
+  def export_value(key)
+    public_send(key)
+  end
+
   # What every importable entity gets by doing `include DataTransfer`: who may import into
   # or export from it, and how duplicates are handled. Entities override only what differs.
   class_methods do
@@ -30,7 +39,7 @@ module DataTransfer
     # Entities without a destination are open to this role and above.
     def import_min_role = 'Instructor'
 
-    # Teaching assistants may read a course's data but not import into it.
+    # Teaching assistants can export course rosters and teams. Editing them by CSV requires an instructor.
     def import_allowed?(user:, destination: nil)
       return false if destination.is_a?(Course) && user.teaching_assistant?
 
@@ -43,8 +52,14 @@ module DataTransfer
 
     private
 
-    # What a row that matches +existing+ means: nothing (skip) or an update.
-    def duplicate_plan(existing, attributes, dup_action, **extra)
+    # Return the required cell or identify its column in the row error.
+    def required_value(row, key)
+      row[key].presence || raise(DataTransfer::RowError.new('is required', field: key))
+    end
+
+    # Match duplicates within the entity's scope before building a create plan.
+    def plan_for_record(existing, attributes, dup_action, **extra)
+      return DataTransfer::Plan.new(:create, attributes: attributes, **extra) unless existing
       return DataTransfer::Plan.new(:skip) unless dup_action == DataTransfer::UPDATE
 
       DataTransfer::Plan.new(:update, record: existing, attributes: attributes, **extra)
@@ -103,6 +118,8 @@ module DataTransfer
     admin ? user.self_and_descendant_ids : [user.id]
   end
 
+  # When headers are present, match their normalized spelling to field keys or aliases.
+  # Headerless files use the ordered_fields supplied by the caller.
   # "User Name " / "user-name" / "USERNAME" -> "user_name" / "user_name" / "username"
   def self.normalize_header(header)
     header.to_s.strip.downcase.gsub(/[\s-]+/, '_')
@@ -137,8 +154,6 @@ module DataTransfer
     end
   end
 
-  # Turns raw CSV strings into typed attribute hashes, raising RowError (with the
-  # offending field) when a value cannot be understood. Entities +extend+ this.
   # Turns one CSV row (all cells are text) into the attributes hash a model can save:
   # +strings+ are kept as text, +booleans+ become true/false ("yes", "no", "1", "0", ...)
   # and +integers+ become numbers. Blank cells are left out so the model's defaults apply;
@@ -280,7 +295,7 @@ module DataTransfer
   #   create_from_import!(row, destination:, user:, **options)
   #                                               -> :created or :skipped; validates the
   #                                                  row and raises RowError when invalid
-  #   export_scope(destination:, user:)           -> the records the user may export
+  #   records_for_export(destination:, user:)           -> the records the user may export
   # and whose records respond to export_rows(columns:) -> [[cell, ...], ...].
   class ImporterExporter
     FORMULA_PREFIX = /\A[=+\-@\t\r]/
@@ -292,22 +307,27 @@ module DataTransfer
     end
 
     # URL name => entity class name.
-    ENTITIES = {
+    SHARED_ENTITIES = {
       'AssignmentParticipant' => 'AssignmentParticipant',
       'CourseParticipant' => 'CourseParticipant',
       'User' => 'User',
-      'Course' => 'Course',
-      'Assignment' => 'Assignment',
       'Team' => 'AssignmentTeam',
       'CourseTeam' => 'CourseTeam',
       'ProjectTopic' => 'ProjectTopic',
       'Questionnaire' => 'Questionnaire'
     }.freeze
 
+    IMPORT_ENTITIES = SHARED_ENTITIES.merge('Item' => 'Item').freeze
+    EXPORT_ENTITIES = SHARED_ENTITIES.merge('Course' => 'Course').freeze
+
+    def self.entities_for(action)
+      action == :export ? EXPORT_ENTITIES : IMPORT_ENTITIES
+    end
+
     # The entity behind a URL name, for anyone who may see its field lists (teaching staff).
     # Raises UnsupportedClass or NotAllowed.
-    def self.entity_for(class_name, user:)
-      entity = ENTITIES[class_name.to_s]&.constantize
+    def self.entity_for(class_name, user:, action:)
+      entity = entities_for(action)[class_name.to_s]&.constantize
       raise UnsupportedClass, "Unsupported class '#{class_name}'" unless entity
       raise NotAllowed unless user.at_least?('Teaching Assistant')
 
@@ -318,7 +338,7 @@ module DataTransfer
     # destination from the request +params+ and checks that +user+ may use them.
     # Raises UnsupportedClass, MissingDestination or NotAllowed.
     def self.for(class_name, params:, user:, action:)
-      entity = entity_for(class_name, user: user)
+      entity = entity_for(class_name, user: user, action: action)
       destination = find_destination(entity, params)
       allowed = entity.public_send(:"#{action}_allowed?", user: user, destination: destination)
       raise NotAllowed unless allowed
@@ -334,7 +354,8 @@ module DataTransfer
         raise(MissingDestination, "#{entity.import_destination_param} is required and must exist")
     end
 
-    # Field lists the frontend dialogs read.
+    # The import dialog displays required, optional and related-record fields, supported
+    # duplicate actions, and whether a roster may create missing accounts.
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
         available_actions_on_dup: entity.import_duplicate_actions,
@@ -360,10 +381,9 @@ module DataTransfer
       @entity = entity
       @destination = destination
       @user = user
-      @state = {} # lets an entity keep track of earlier rows (e.g. questionnaire rows sharing a name)
     end
 
-    # Imports every row inside one transaction: if any row is invalid nothing is saved.
+    # Commit the file only when every row succeeds. A row error rolls back the whole import.
     # With +validate_only+ the rows are checked (and counted) but always rolled back.
     def import(io:, validate_only: false, dup_action: nil, **options)
       options[:dup_action] = duplicate_action(dup_action)
@@ -371,17 +391,17 @@ module DataTransfer
       missing = missing_columns(file)
       return missing_columns_result(missing, validate_only, file.ignored) unless missing.empty?
 
-      @state = {} # fresh per import: rows of one file may refer to each other, files must not
-      counts, errors = save_rows(file.rows, validate_only, options)
+      counts, errors = save_rows(file.rows, validate_only, options.merge(state: {}))
       build_result(counts, errors, file.ignored, validate_only)
     end
 
-    # Returns CSV text with the given +columns+ (default: all exportable fields).
+    # Selected columns retain their requested order. By default include all declared export
+    # fields, including required, optional and related-record columns.
     def export(columns: nil)
       fields = export_columns(columns)
       CSV.generate do |csv|
         csv << fields.map(&:key)
-        records = @entity.export_scope(destination: @destination, user: @user)
+        records = @entity.records_for_export(destination: @destination, user: @user)
         each_record(records) do |record|
           record.export_rows(columns: fields.map(&:key)).each { |cells| csv << cells.map { |c| sanitize(c) } }
         end
@@ -417,10 +437,11 @@ module DataTransfer
       [counts, errors]
     end
 
-    # One savepoint per row, so a bad row can be reported without hiding the others.
+    # Undo a failed row at its savepoint, record its source line and continue checking later
+    # rows. The outer transaction rolls back the file if any row failed.
     def import_row(row, line, errors, options)
       ActiveRecord::Base.transaction(requires_new: true) do
-        @entity.create_from_import!(row, destination: @destination, user: @user, state: @state, **options)
+        @entity.create_from_import!(row, destination: @destination, user: @user, **options)
       end
     rescue DataTransfer::RowError => e
       errors << { row: line, field: e.field, message: e.message }
@@ -440,13 +461,14 @@ module DataTransfer
                  users_created: saved.call(:users_created), errors: errors, ignored_columns: ignored)
     end
 
+    # Return one file-level error per missing header before processing any records.
     def missing_columns_result(missing, validate_only, ignored)
       errors = missing.map { |f| { row: nil, field: f.key, message: "missing required column '#{f.key}'" } }
       Result.new(committed: false, validate_only: validate_only, created: 0, updated: 0, skipped: 0, users_created: 0,
                  errors: errors, ignored_columns: ignored)
     end
 
-    # --- writing ---------------------------------------------------------------
+    # Resolve field keys in the requested order, defaulting to all fields and rejecting unknown keys.
 
     def export_columns(columns)
       available = @entity.export_fields.index_by(&:key)

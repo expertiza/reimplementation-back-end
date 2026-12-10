@@ -11,7 +11,7 @@ Rails.application.routes.draw do
   post '/login', to: 'authentication#login'
 
   # Generic CSV import/export used by the frontend Import/Export modals.
-  # :class is a DataTransfer::ImporterExporter::ENTITIES name; roster classes take assignment_id/course_id.
+  # :class is a supported CSV resource name; roster classes take assignment_id/course_id.
   get 'import/:class', to: 'import#index'
   post 'import/:class', to: 'import#import'
   get 'export/:class', to: 'export#index'

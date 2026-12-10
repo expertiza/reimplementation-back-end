@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 # Generic CSV export endpoint consumed by the frontend ExportModal.
-class ExportController < DataTransferController
-  # GET /export/:class -> field metadata for the modal
+class ExportController < ImportExportController
+  # Lists required, optional and related-record columns for the export dialog.
   def index
-    entity = DataTransfer::ImporterExporter.entity_for(params[:class], user: current_user)
+    entity = DataTransfer::ImporterExporter.entity_for(params[:class], user: current_user, action: :export)
     render json: DataTransfer::ImporterExporter.export_metadata(entity), status: :ok
   end
 

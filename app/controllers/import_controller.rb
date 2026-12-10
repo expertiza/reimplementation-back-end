@@ -1,22 +1,24 @@
 # frozen_string_literal: true
 
 # Generic CSV import endpoint consumed by the frontend ImportModal.
-class ImportController < DataTransferController
+class ImportController < ImportExportController
   # GET /import/:class -> field metadata for the modal
   def index
-    entity = DataTransfer::ImporterExporter.entity_for(params[:class], user: current_user)
+    entity = DataTransfer::ImporterExporter.entity_for(params[:class], user: current_user, action: :import)
     render json: DataTransfer::ImporterExporter.import_metadata(entity), status: :ok
   end
 
   # POST /import/:class (multipart)
-  #   csv_file, use_headers (default true), ordered_fields (JSON, when no headers),
-  #   validate_only, create_missing_users, plus assignment_id / course_id
+  # csv_file supplies the rows. Headers or ordered_fields map cells to fields.
+  # validate_only previews the import and dup_action controls existing records.
+  # Scoped imports identify their destination by assignment_id, course_id or questionnaire_id.
+  # Roster imports can also request creation of missing student accounts.
   def import
     transfer = DataTransfer::ImporterExporter.for(params[:class], params: params, user: current_user,
                                                                   action: :import)
     file = params[:csv_file]
     return render_error('csv_file is required') unless file.respond_to?(:read)
-    return unless may_create_users?(transfer)
+    return unless allow_roster_account_creation?(transfer)
 
     result = transfer.import(io: file, validate_only: bool_param(:validate_only, default: false),
                              use_headers: bool_param(:use_headers, default: true),
@@ -31,10 +33,10 @@ class ImportController < DataTransferController
   private
 
   # Creating accounts is opt-in, only for rosters, and only for instructors and above.
-  def may_create_users?(transfer)
+  def allow_roster_account_creation?(transfer)
     return true unless bool_param(:create_missing_users, default: false)
 
-    unless transfer.entity.respond_to?(:supports_user_creation?)
+    unless transfer.entity.respond_to?(:supports_user_creation?) && transfer.entity.supports_user_creation?
       render_error("#{params[:class]} imports cannot create users")
       return false
     end

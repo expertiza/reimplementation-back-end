@@ -12,9 +12,9 @@ module UserImportExport
   class_methods do
     def import_fields
       @import_fields ||= [
-        DataTransfer::Field.build(:username, label: 'Username', aliases: %w[user_name login], required: true),
-        DataTransfer::Field.build(:name, label: 'Full name', aliases: %w[full_name], required: true),
-        DataTransfer::Field.build(:email, label: 'Email', required: true),
+        DataTransfer::Field.build(:username, aliases: %w[user_name login], required: true),
+        DataTransfer::Field.build(:name, required: true),
+        DataTransfer::Field.build(:email, required: true),
         DataTransfer::Field.build(:role, label: 'Role'),
         DataTransfer::Field.build(:institution, label: 'Institution', external: true),
         DataTransfer::Field.build(:password, label: 'Password', exportable: false),
@@ -28,53 +28,39 @@ module UserImportExport
 
     def export_fields = import_fields.select(&:exportable)
 
-    # Super administrators see everyone, administrators their own users and their institution's,
-    # everyone else only the users they created (and themselves).
-    def export_scope(user:, **)
-      users = if super_admin?(user) # .or() combines the conditions: created by me, same institution, or me
-                all
-              elsif administrator?(user)
-                where(parent_id: user.id).or(where(institution_id: user.institution_id)).or(where(id: user.id))
-              else
-                where(parent_id: user.id).or(where(id: user.id))
-              end
-      users.includes(:role, :institution).order(:id)
+    # Export the caller and users created by anyone in their hierarchy, ordered by ID.
+    def records_for_export(user:, **)
+      where(id: user.account_hierarchy_ids).includes(:role, :institution).order(:id)
     end
 
-    # Validates one row and says what to do with it, without saving anything.
-    def prepare_import(row, user:, **)
-      username = row['username'].to_s
-      raise DataTransfer::RowError.new('is required', field: 'username') if username.empty?
-      # An existing username is never changed, so an import cannot take over an account.
-      return DataTransfer::Plan.new(:skip) if exists?(username: username)
+    def create_from_import!(row, user:, **)
+      username = required_value(row, 'username')
+      return :skipped if exists?(username: username)
 
-      %w[name email].each do |column|
-        raise DataTransfer::RowError.new('is required', field: column) if row[column].blank?
-      end
-      DataTransfer::Plan.new(:create, attributes: new_user_attributes(row, user))
-    end
-
-    # Creates the account. Returns :created or :skipped.
-    def create_from_import!(row, user:, **options)
-      plan = prepare_import(row, user: user, **options)
-      return :skipped if plan.action == :skip
-
-      create!(plan.data[:attributes])
+      account = build_imported_account(row, owner: user, role: role_for(row['role'], user))
+      account.assign_attributes(DataTransfer.attributes_from_row(row, booleans: FLAGS))
+      account.password = row['password'] if row['password'].present?
+      account.institution_id = institution_id_for(row['institution'], user)
+      account.save!
       :created
+    end
+
+    # Build the student account used by roster imports. Direct account imports can supply
+    # additional settings after role and institution validation.
+    def build_imported_account(row, owner:, role: Role.find_by!(name: 'Student'))
+      name = required_value(row, 'name')
+      email = required_value(row, 'email')
+      if exists?(email: email)
+        raise DataTransfer::RowError.new("email '#{email}' already belongs to another account", field: 'email')
+      end
+
+      new(username: row['username'], name: name, email: email, parent_id: owner&.id,
+          institution_id: owner&.institution_id, password: SecureRandom.base64(24), role: role)
     end
 
     private
 
     def super_admin?(user) = user.role.name == 'Super Administrator'
-    def administrator?(user) = user.role.all_privileges_of?(Role.find_by(name: 'Administrator'))
-
-    def new_user_attributes(row, importer)
-      DataTransfer.attributes_from_row(row, strings: %w[name email], booleans: FLAGS).merge(
-        username: row['username'], parent_id: importer.id,
-        password: row['password'].presence || SecureRandom.base64(24),
-        role: role_for(row['role'], importer), institution_id: institution_id_for(row['institution'], importer)
-      )
-    end
 
     # A user may only create accounts with a role strictly below their own
     # (a super administrator may also create other super administrators).
@@ -97,11 +83,6 @@ module UserImportExport
 
       institution.id
     end
-  end
-
-  # One CSV row per user.
-  def export_rows(columns:)
-    [columns.map { |key| export_value(key) }]
   end
 
   def export_value(key)

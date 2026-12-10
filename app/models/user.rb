@@ -183,6 +183,18 @@ class User < ApplicationRecord
     User.where(parent_id: id).pluck(:id) + [id]
   end
 
+  # Account exports include all generations under the caller. Track visited IDs so
+  # legacy cycles in the parent relationship terminate.
+  def account_hierarchy_ids
+    visited = Set[id]
+    parents = [id]
+    until parents.empty?
+      parents = User.where(parent_id: parents).pluck(:id).reject { |child| visited.include?(child) }
+      visited.merge(parents)
+    end
+    visited.to_a
+  end
+
   private
 
   def manages_as_admin?(resource)

@@ -51,23 +51,14 @@ class AssignmentsController < ApplicationController
 
   # POST /assignments
   def create
-    assignment = Assignment.new(assignment_params)
-    # Instructor for an assignment is taken from the course instructor if the assignment
-    # belongs to a course; otherwise, the instructor is the current user.
-    # (If the assignment doesn't belong to a course, there can't be a TA, so we don't
-    # have to worry about that case. If an admin creates an assignment and wants it to
-    # belong to an instructor, they can impersonate the instructor instead.)
-    assignment.assign_instructor_from_course(fallback: current_user)
-    # Whoever may create a course may import its participants, so only the course itself is checked.
-    if import_course_participants? && assignment.course.nil?
-      return render json: { error: 'The assignment must belong to a course to import its participants' },
-                    status: :unprocessable_entity
-    end
-
-    if assignment.save_with_course_roster(copy_roster: import_course_participants?)
+    assignment = Assignment.create_with_course_roster(
+      assignment_params, creator: current_user, copy_roster: import_course_participants?
+    )
+    if assignment.persisted?
       render json: assignment, status: :created
     else
-      render json: assignment.errors, status: :unprocessable_entity
+      render json: assignment.errors[:base].any? ? { error: assignment.errors[:base].first } : assignment.errors,
+             status: :unprocessable_entity
     end
   end
 
@@ -324,7 +315,7 @@ class AssignmentsController < ApplicationController
 
   private
 
-  # True when the request asks to enrol the course's participants in the new assignment.
+  # True when the request asks to enroll the course's participants in the new assignment.
   def import_course_participants?
     ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
   end
