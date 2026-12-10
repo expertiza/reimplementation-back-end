@@ -2,7 +2,8 @@
 
 class AssignmentTeam < Team
   include Analytic::AssignmentTeamAnalytic
-  # CSV import/export: these teams belong to an assignment, so the request must pass assignment_id.
+  # The importer uses assignment_id from the request to find the Assignment
+  # whose teams are listed in the CSV.
   def self.import_destination_model = Assignment
 
   # Each AssignmentTeam must belong to a specific assignment

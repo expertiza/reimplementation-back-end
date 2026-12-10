@@ -9,7 +9,8 @@ module ParticipantImportExport
   PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 
   class_methods do
-    # The assignment or course the participants are imported into / exported from.
+    # Each participant subclass identifies which roster to use. AssignmentParticipant uses
+    # the assignment named by assignment_id. CourseParticipant uses the course named by course_id.
     def import_destination_model
       raise NotImplementedError, 'call this on AssignmentParticipant or CourseParticipant'
     end

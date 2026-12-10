@@ -9,6 +9,8 @@ module TeamImportExport
   MEMBER_SEPARATOR = /\s*;\s*/
 
   class_methods do
+    # Each team subclass identifies where its teams belong. AssignmentTeam uses the assignment
+    # named by assignment_id. CourseTeam uses the course named by course_id.
     def import_destination_model
       raise NotImplementedError, 'call this on AssignmentTeam or CourseTeam'
     end

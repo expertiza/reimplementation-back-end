@@ -25,7 +25,9 @@ module DataTransfer
   # What every importable entity gets by doing `include DataTransfer`: who may import into
   # or export from it, and how duplicates are handled. Entities override only what differs.
   class_methods do
-    # The assignment or course the records go into, or nil when they belong to the importer.
+    # Returns the class the importer looks up before it reads the CSV rows.
+    # For example, returning Assignment makes it look up the assignment named by assignment_id.
+    # The default nil means the import needs no parent record ID.
     def import_destination_model = nil
 
     # Request parameter that names the destination, e.g. :assignment_id.

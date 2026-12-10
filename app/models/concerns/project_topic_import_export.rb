@@ -7,6 +7,8 @@ module ProjectTopicImportExport
   include DataTransfer
 
   class_methods do
+    # The importer uses assignment_id from the request to find the Assignment
+    # whose project topics it will create or update from the CSV.
     def import_destination_model = Assignment
 
     def import_fields

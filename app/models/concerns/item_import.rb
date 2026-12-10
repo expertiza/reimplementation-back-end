@@ -6,6 +6,8 @@ module ItemImport
   include DataTransfer
 
   class_methods do
+    # The importer uses questionnaire_id from the request to find the existing
+    # Questionnaire whose questions it will create or update from the CSV.
     def import_destination_model = Questionnaire
 
     def import_allowed?(user:, destination:)
