@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# CSV import and export for assignment and course rosters.
+# A roster is the list of participants in one course or assignment. Import can add
+# users to that list or update participant fields. Export reads the list to produce a CSV.
 module ParticipantImportExport
   extend ActiveSupport::Concern
   include DataTransfer
@@ -30,11 +31,11 @@ module ParticipantImportExport
       where(parent_id: destination.id).includes(user: %i[role parent institution]).order(:id)
     end
 
-    # Enroll the account once. An existing participant can update their roster fields in update mode.
+    # Add the user to the roster. For an existing participant, apply changes only in update mode.
     def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
       attributes = DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
       user = account_for_roster(row, destination, create_missing_users)
-      participant, created = enroll(parent_id: destination.id, user: user)
+      participant, created = find_or_add_participant(parent_id: destination.id, user: user)
       return :skipped unless created || dup_action == DataTransfer::UPDATE
 
       result = update_record!(participant, attributes)
@@ -52,7 +53,7 @@ module ParticipantImportExport
       User.build_imported_account(row, owner: destination.instructor).tap(&:save!)
     end
 
-    # Reuse account column names and aliases. Only username is required to enroll an existing account.
+    # Reuse account column names and aliases. Only username is required to add an existing user to the roster.
     def roster_account_fields
       fields = User.export_fields.index_by(&:key)
       fields['parent'] = DataTransfer::Field.build(:parent)

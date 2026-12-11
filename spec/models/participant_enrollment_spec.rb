@@ -8,7 +8,7 @@ RSpec.describe 'Participant enrollment' do
   shared_examples 'an enrollable roster' do |klass|
     it 'creates a participant with the username as handle when the user has none' do
       user.update!(handle: nil)
-      participant, created = klass.enroll(parent_id: parent.id, user: user)
+      participant, created = klass.find_or_add_participant(parent_id: parent.id, user: user)
 
       expect(created).to be true
       expect(participant).to be_persisted
@@ -16,12 +16,12 @@ RSpec.describe 'Participant enrollment' do
     end
 
     it 'returns the winning participant when a concurrent enrollment hits the unique index' do
-      winner, = klass.enroll(parent_id: parent.id, user: user)
+      winner, = klass.find_or_add_participant(parent_id: parent.id, user: user)
       allow(klass).to receive(:find_by).and_call_original
       allow(klass).to receive(:find_by).with(parent_id: parent.id, user_id: user.id).and_return(nil, winner)
       allow(klass).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique)
 
-      participant, created = klass.enroll(parent_id: parent.id, user: user)
+      participant, created = klass.find_or_add_participant(parent_id: parent.id, user: user)
 
       expect(created).to be false
       expect(participant).to eq(winner)
@@ -29,25 +29,25 @@ RSpec.describe 'Participant enrollment' do
 
     it 'uses the user handle when unused in this roster' do
       user.update!(handle: 'cool_handle')
-      participant, = klass.enroll(parent_id: parent.id, user: user)
+      participant, = klass.find_or_add_participant(parent_id: parent.id, user: user)
 
       expect(participant.handle).to eq('cool_handle')
     end
 
     it 'falls back to the username when the handle is taken in this roster' do
       other = create(:user, handle: 'dup')
-      klass.enroll(parent_id: parent.id, user: other)
+      klass.find_or_add_participant(parent_id: parent.id, user: other)
       user.update!(handle: 'dup')
 
-      participant, = klass.enroll(parent_id: parent.id, user: user)
+      participant, = klass.find_or_add_participant(parent_id: parent.id, user: user)
       expect(participant.handle).to eq(user.username)
     end
 
     it 'is idempotent: a second enrollment creates no duplicate' do
-      first, = klass.enroll(parent_id: parent.id, user: user)
+      first, = klass.find_or_add_participant(parent_id: parent.id, user: user)
 
       expect do
-        second, created = klass.enroll(parent_id: parent.id, user: user)
+        second, created = klass.find_or_add_participant(parent_id: parent.id, user: user)
         expect(created).to be false
         expect(second).to eq(first)
       end.not_to change(klass, :count)
@@ -83,6 +83,6 @@ RSpec.describe 'Participant enrollment' do
   end
 
   it 'refuses to enroll via the abstract Participant class' do
-    expect { Participant.enroll(parent_id: 1, user: user) }.to raise_error(NotImplementedError)
+    expect { Participant.find_or_add_participant(parent_id: 1, user: user) }.to raise_error(NotImplementedError)
   end
 end

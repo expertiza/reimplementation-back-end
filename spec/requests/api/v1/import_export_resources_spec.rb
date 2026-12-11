@@ -280,8 +280,8 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     it 'imports teams made of existing participants and rejects non-participants' do
       a = create(:user, username: 'amy', role: roles[:student])
       b = create(:user, username: 'bob', role: roles[:student])
-      AssignmentParticipant.enroll(parent_id: assignment.id, user: a)
-      AssignmentParticipant.enroll(parent_id: assignment.id, user: b)
+      AssignmentParticipant.find_or_add_participant(parent_id: assignment.id, user: a)
+      AssignmentParticipant.find_or_add_participant(parent_id: assignment.id, user: b)
 
       import('Team', "name,members\nTeam1,amy;bob\n", assignment_id: assignment.id)
       expect(response).to have_http_status(:ok), response.body
@@ -289,7 +289,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(export('Team', assignment_id: assignment.id).first['members'].split(';')).to match_array(%w[amy bob])
 
       elsewhere = create(:assignment)
-      AssignmentParticipant.enroll(parent_id: elsewhere.id, user: student)
+      AssignmentParticipant.find_or_add_participant(parent_id: elsewhere.id, user: student)
       import('Team', "name,members\nTeam2,#{student.username}\n", assignment_id: assignment.id)
       expect(response).to have_http_status(:unprocessable_entity)
       expect(json['message']).to include('is not a participant')
@@ -302,7 +302,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
 
     it 'imports teams into a course and exports them back' do
       a = create(:user, username: 'cam', role: roles[:student])
-      CourseParticipant.enroll(parent_id: course.id, user: a)
+      CourseParticipant.find_or_add_participant(parent_id: course.id, user: a)
 
       import('CourseTeam', "name,members\nCT1,cam\n", course_id: course.id)
       expect(response).to have_http_status(:ok), response.body
@@ -329,7 +329,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     it 'adds new members to an existing team' do
       amy = create(:user, username: 'amy2', role: roles[:student])
       bob = create(:user, username: 'bob2', role: roles[:student])
-      [amy, bob].each { |u| AssignmentParticipant.enroll(parent_id: assignment.id, user: u) }
+      [amy, bob].each { |u| AssignmentParticipant.find_or_add_participant(parent_id: assignment.id, user: u) }
       import('Team', "name,members\nT,amy2\n", assignment_id: assignment.id)
 
       import('Team', "name,members\nT,amy2;bob2\n", assignment_id: assignment.id, **update)

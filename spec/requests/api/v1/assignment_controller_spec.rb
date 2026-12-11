@@ -774,7 +774,7 @@ RSpec.describe 'Assignments API', type: :request do
                      role_id: @roles[:student].id, institution_id: institution.id)
       end
 
-      before { CourseParticipant.enroll(parent_id: course.id, user: student) }
+      before { CourseParticipant.find_or_add_participant(parent_id: course.id, user: student) }
 
       def post_with_roster(name)
         post '/assignments',
@@ -796,7 +796,7 @@ RSpec.describe 'Assignments API', type: :request do
       end
 
       it 'rolls back the assignment when enrollment fails' do
-        allow(AssignmentParticipant).to receive(:enroll).and_raise(ActiveRecord::RecordInvalid)
+        allow(AssignmentParticipant).to receive(:find_or_add_participant).and_raise(ActiveRecord::RecordInvalid)
         expect { post_with_roster('Broken Roster') }.not_to change(Assignment, :count)
       end
 

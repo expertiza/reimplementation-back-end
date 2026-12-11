@@ -15,12 +15,10 @@ class Participant < ApplicationRecord
   validates :parent_id, presence: true
   validates :type, presence: true, inclusion: { in: %w[AssignmentParticipant CourseParticipant], message: "must be either 'AssignmentParticipant' or 'CourseParticipant'" }
 
-  # Enrolls +user+ in the assignment/course identified by +parent_id+.
-  # Must be called on a concrete subclass (AssignmentParticipant / CourseParticipant).
-  # Idempotent: returns [participant, created] where +created+ is false when the
-  # user was already enrolled. Raises ActiveRecord::RecordInvalid on invalid data.
-  def self.enroll(parent_id:, user:)
-    raise NotImplementedError, 'call enroll on AssignmentParticipant or CourseParticipant' if self == Participant
+  # Find the user's participant record in this course or assignment, or create it.
+  # Returns the participant and a boolean indicating whether this call added it.
+  def self.find_or_add_participant(parent_id:, user:)
+    raise NotImplementedError, 'use AssignmentParticipant or CourseParticipant' if self == Participant
 
     existing = find_by(parent_id: parent_id, user_id: user.id)
     return [existing, false] if existing

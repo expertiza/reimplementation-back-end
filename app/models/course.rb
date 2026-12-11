@@ -26,7 +26,7 @@ class Course < ApplicationRecord
     user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
     raise 'The user account does not exist' if user.nil?
 
-    participant, created = CourseParticipant.enroll(parent_id: id, user: user)
+    participant, created = CourseParticipant.find_or_add_participant(parent_id: id, user: user)
     raise "The user #{user.username} is already a participant." unless created
 
     participant

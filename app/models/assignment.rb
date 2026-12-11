@@ -143,7 +143,7 @@ class Assignment < ApplicationRecord
     user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
     raise 'The user account does not exist' if user.nil?
 
-    participant, created = AssignmentParticipant.enroll(parent_id: id, user: user)
+    participant, created = AssignmentParticipant.find_or_add_participant(parent_id: id, user: user)
     raise "The user #{user.username} is already a participant." unless created
 
     participant
@@ -168,7 +168,7 @@ class Assignment < ApplicationRecord
     return if course_id.blank?
 
     CourseParticipant.where(parent_id: course_id).includes(:user).find_each do |course_participant|
-      AssignmentParticipant.enroll(parent_id: id, user: course_participant.user) if course_participant.user
+      AssignmentParticipant.find_or_add_participant(parent_id: id, user: course_participant.user) if course_participant.user
     end
   end
 
