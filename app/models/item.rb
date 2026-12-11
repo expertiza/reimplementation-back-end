@@ -19,8 +19,8 @@ class Item < ApplicationRecord
   validates :item_type, presence: true # user must define the item type
   validates :break_before, inclusion: { in: [true, false] }
 
-  # The question described by a questionnaire CSV row (used by questionnaire import), or nil
-  # when the row has no question. Raises DataTransfer::RowError for an unusable value.
+  # The item described by a questionnaire CSV row (used by questionnaire import), or nil
+  # when the row has no item. Raises DataTransfer::RowError for an unusable value.
   def self.import_attributes(row)
     return nil if row['txt'].nil? && row['item_type'].blank?
 

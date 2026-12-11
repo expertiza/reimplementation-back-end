@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-# Import individual questions into an existing questionnaire, matching duplicates by sequence.
+# Import individual items into an existing questionnaire, matching duplicates by sequence.
 module ItemImport
   extend ActiveSupport::Concern
   include DataTransfer
 
   class_methods do
     # The importer uses questionnaire_id from the request to find the existing
-    # Questionnaire whose questions it will create or update from the CSV.
+    # Questionnaire whose items it will create or update from the CSV.
     def import_destination_model = Questionnaire
 
     def import_allowed?(user:, destination:)
@@ -19,7 +19,7 @@ module ItemImport
 
     def import_fields = csv_fields(standalone: true)
 
-    # Questionnaire CSVs can omit questions and use "type" for the questionnaire type.
+    # Questionnaire CSVs can omit items and use "type" for the questionnaire type.
     def csv_fields(standalone:)
       [
         DataTransfer::Field.build(:seq, aliases: %w[position number item_number]),
