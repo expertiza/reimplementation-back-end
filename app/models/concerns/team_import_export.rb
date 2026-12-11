@@ -44,10 +44,14 @@ module TeamImportExport
     private
 
     def roster_members(destination, names)
-      names.to_s.split(MEMBER_SEPARATOR).reject(&:empty?).map { |name| find_member(destination, name) }
+      names.to_s.split(MEMBER_SEPARATOR).reject(&:empty?).map do |username|
+        find_participant_by_username(destination, username)
+      end
     end
 
-    def find_member(destination, username)
+    # A username identifies a user account. To join this team, the user must have
+    # a participant record in the same course or assignment, so search its participant list.
+    def find_participant_by_username(destination, username)
       destination.participants.joins(:user).find_by(users: { username: username }) ||
         raise(DataTransfer::RowError.new("#{username} is not a participant in this #{destination.model_name.singular}",
                                          field: 'members'))
