@@ -183,8 +183,7 @@ class User < ApplicationRecord
     User.where(parent_id: id).pluck(:id) + [id]
   end
 
-  # Account exports include all generations under the caller. Track visited IDs so
-  # legacy cycles in the parent relationship terminate.
+  # Returns this user's ID and the IDs of accounts they created directly or indirectly.
   def account_hierarchy_ids
     visited = Set[id]
     parents = [id]
