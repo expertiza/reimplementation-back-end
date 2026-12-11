@@ -46,6 +46,8 @@ cp .env.example .env
 
 Open `.env` and replace the placeholder passwords and other configuration values with appropriate local values.
 
+The template also includes optional frontend and SMTP settings. These are used by the production Compose service; production-specific setup is described below.
+
 The development database settings should follow this structure:
 
 ```dotenv
@@ -432,6 +434,27 @@ PROD_DATABASE_URL=mysql2://user:password@external-host:3306/database_name
 This is only an illustrative example. Actual production connection information and credentials must be supplied securely through the deployment environment.
 
 Docker Compose maps `PROD_DATABASE_URL` to the application's `DATABASE_URL`.
+
+### Production Frontend and Email Configuration
+
+The production Compose service forwards the following variables from the host environment or the project `.env` file:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `FRONTEND_SCHEME` | Scheme used in password-reset links | `https` |
+| `FRONTEND_DOMAIN` | Frontend hostname used in password-reset links | `expertiza.ncsu.com` |
+| `MAILER_SERVER` | Outgoing SMTP server | `localhost` |
+| `MAILER_SERVER_PORT` | SMTP server port | `587` |
+| `MAILER_DOMAIN` | SMTP HELO/EHLO domain | `localhost` |
+| `MAILER_USER` | SMTP authentication username | Unset |
+| `MAILER_PASSWORD` | SMTP authentication password | Unset |
+| `MAILER_ENABLE_STARTTLS` | Enable automatic STARTTLS | `true` |
+
+Set the SMTP values required by your mail provider before deploying if password-reset email delivery is needed. The SMTP defaults do not identify a real provider.
+
+`FRONTEND_DOMAIN` is the public hostname of the web UI. The backend uses it to construct the password-reset URL included in email; the recipient opens that link in a browser, which must be able to reach the frontend. It is not a Docker service name and is not used for backend-to-frontend communication. The frontend and backend can run in separate Compose stacks; the frontend uses its own API configuration to reach the backend. The default domain is used if `FRONTEND_DOMAIN` is unset, so override it for staging or any deployment using a different public UI hostname. `FRONTEND_PORT` is intentionally not forwarded; password-reset links use standard HTTP/HTTPS ports.
+
+Store real credentials in the deployment environment or an untracked `.env` file. Do not commit them.
 
 ### Production Startup Behavior
 
