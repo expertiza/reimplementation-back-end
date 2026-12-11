@@ -517,6 +517,13 @@ The backend version is maintained in the root `VERSION` file.
 
 Release branches follow `release/vMAJOR.MINOR.PATCH`.
 
+For additional guidance on creating release branches, including Git
+commands and diagrams illustrating the branching strategy, refer to
+the [frontend versioned release process](https://github.com/expertiza/reimplementation-front-end#creating-a-versioned-release).
+
+The backend follows the same general release-branching approach,
+but uses the root `VERSION` file to determine its release version.
+
 After creating the release branch, a version change is submitted
 through a PR targeting that release branch.
 
@@ -547,6 +554,11 @@ docker compose --profile prod up -d --no-build
 
 Production credentials, Rails secrets, and the external database
 must be configured through the deployment environment.
+
+Production deployments must explicitly select an approved backend image
+tag using `BACKEND_IMAGE_TAG`. Do not use `latest` for production
+deployments, as it may contain changes that have not yet been approved
+for production, including database migrations.
 
 ### Removing Old Images
 
