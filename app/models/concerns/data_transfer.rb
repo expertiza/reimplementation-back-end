@@ -2,14 +2,12 @@
 
 require 'csv'
 
-# CSV import and export, all in this one file. The parts, top to bottom:
-#   Entity defaults (class_methods)  - permissions and duplicate handling every entity includes
-#   constants and errors          - small shared vocabulary
-#   Field, attributes_from_row       - how entities declare columns and convert a row's text
-#   CsvReader                        - reads and checks the uploaded file
-#   ImporterExporter                 - the one generic importer/exporter
-# Every importable entity (participants, teams, topics, ...) supplies its own fields,
-# validation and row mapping through a model mixin (see app/models/concerns/*_import_export.rb).
+# Coordinates CSV imports and exports for Expertiza models.
+# On import, it matches CSV columns to model fields and passes each row to the
+# model's create_from_import method. The model decides what to create, update,
+# or skip. DataTransfer manages the transaction and reports errors by source line.
+# On export, it asks the model for records the caller may access and formats the
+# selected fields as CSV text.
 module DataTransfer
   extend ActiveSupport::Concern
 
