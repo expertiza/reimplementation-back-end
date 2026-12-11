@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class AssignmentParticipant < Participant
+  # The importer looks up the Assignment using assignment_id from the request
+  # and enrolls the users listed in the CSV in that assignment.
+  def self.import_destination_model = Assignment
+
   has_many :sent_invitations, class_name: 'Invitation', foreign_key: 'from_id'
   has_many :review_mappings, class_name: 'ReviewResponseMap', foreign_key: 'reviewee_id'
   has_many :response_maps, foreign_key: 'reviewee_id'
@@ -39,14 +43,8 @@ class AssignmentParticipant < Participant
   end
 
   def set_handle
-    self.handle = if user.handle.nil? || (user.handle == '')
-                    user.username
-                  elsif Participant.exists?(assignment_id: assignment.id, handle: user.handle)
-                    user.username
-                  else
-                    user.handle
-                  end
-    self.save
+    self.handle = self.class.default_handle(parent_id, user)
+    save
   end
 
   def retract_sent_invitations

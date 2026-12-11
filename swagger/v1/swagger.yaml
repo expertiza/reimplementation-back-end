@@ -143,6 +143,42 @@ paths:
       responses:
         '200':
           description: assignment successfully
+    post:
+      summary: Create an assignment
+      tags:
+      - Assignments
+      parameters:
+      - name: Content-Type
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignment:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    course_id:
+                      type: integer
+                  required:
+                  - name
+                import_course_participants:
+                  type: boolean
+                  default: false
+                  description: When true, every participant of the assignment's course
+                    is enrolled in the new assignment (the assignment must belong to a
+                    course). The assignment and its enrollments are created in one
+                    transaction.
+      responses:
+        '201':
+          description: assignment created
+        '422':
+          description: validation failed, or participants were requested for an assignment without a course
   "/assignments/{assignment_id}/add_participant/{user_id}":
     parameters:
     - name: assignment_id
@@ -1597,8 +1633,41 @@ paths:
         schema:
           type: string
         required: true
+      responses:
+        '200':
+          description: hyperlink submitted
+  "/project_topics/{id}":
+    parameters:
+      - name: id
+        in: path
+        description: id of the sign up topic
+        required: true
+        schema:
+          type: integer
+    put:
+      summary: update a new topic in the sheet
+      tags:
+        - ProjectTopic
+      parameters: [ ]
+      responses:
+        '200':
+          description: successful
+  "/project_topics":
+    post:
+      summary: Create a project topic
+      tags:
+      - ProjectTopic
+      responses:
+        '201':
+          description: created
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
                 topic_identifier:
-                  type: integer
+                  type: string
                 topic_name:
                   type: string
                 max_choosers:
@@ -1616,23 +1685,6 @@ paths:
                 - category
                 - assignment_id
                 - micropayment
-  "/project_topics/{id}":
-    parameters:
-      - name: id
-        in: path
-        description: id of the sign up topic
-        required: true
-        schema:
-          type: integer
-    put:
-      summary: update a new topic in the sheet
-      tags:
-        - ProjectTopic
-      parameters: [ ]
-      responses:
-        '200':
-          description: successful
-    "/project_topics":
     get:
       summary: Get project topics
       parameters:
@@ -2087,6 +2139,91 @@ paths:
               properties:
                 content:
                   type: string
+  "/import/{class}":
+    parameters:
+    - name: class
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [AssignmentParticipant, CourseParticipant, Team, CourseTeam, ProjectTopic, Questionnaire, User, Item]
+      description: Roster and team transfers require the corresponding assignment_id or course_id. Topics require assignment_id. Items require questionnaire_id.
+    get:
+      summary: Importable fields for a resource
+      tags:
+      - Import/Export
+      responses:
+        '200':
+          description: mandatory_fields, optional_fields, external_fields, available_actions_on_dup
+        '404':
+          description: unknown class
+    post:
+      summary: Import a CSV file
+      tags:
+      - Import/Export
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                questionnaire_id:
+                  type: integer
+                  description: Destination questionnaire for an Item import
+                csv_file:
+                  type: string
+                  format: binary
+                use_headers:
+                  type: boolean
+                  default: true
+                ordered_fields:
+                  type: string
+                  description: JSON array of field keys, required when use_headers is false
+                dup_action:
+                  type: string
+                  enum: [SkipRecordAction, UpdateExistingRecordAction]
+                  description: Use one of the duplicate actions listed by the import metadata endpoint.
+                validate_only:
+                  type: boolean
+                  default: false
+                  description: Check the file and report problems without saving anything
+                create_missing_users:
+                  type: boolean
+                  default: false
+                  description: Participant rosters only; instructors and above
+              required:
+              - csv_file
+      responses:
+        '200':
+          description: import (or check) succeeded; counts and message returned
+        '403':
+          description: not allowed to import this class or scope
+        '422':
+          description: file or row errors; nothing was saved
+  "/export/{class}":
+    parameters:
+    - name: class
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [AssignmentParticipant, CourseParticipant, Team, CourseTeam, ProjectTopic, Questionnaire, User, Course]
+    get:
+      summary: Exportable fields for a resource
+      tags:
+      - Import/Export
+      responses:
+        '200':
+          description: field lists
+    post:
+      summary: Export records as CSV
+      tags:
+      - Import/Export
+      responses:
+        '200':
+          description: "{ message, file } where file is the CSV text"
+        '403':
+          description: not allowed to export this class or scope
 servers:
 - url: http://{defaultHost}
   variables:

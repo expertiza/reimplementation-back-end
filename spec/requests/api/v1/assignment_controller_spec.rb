@@ -767,6 +767,48 @@ RSpec.describe 'Assignments API', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
       end
     end
+
+    context 'with a participant on the course roster' do
+      let(:student) do
+        User.create!(username: 'stu', name: 'Stu', email: 'stu@example.com', password: 'password',
+                     role_id: @roles[:student].id, institution_id: institution.id)
+      end
+
+      before { CourseParticipant.find_or_add_participant(parent_id: course.id, user: student) }
+
+      def post_with_roster(name)
+        post '/assignments',
+             params: { assignment: { name: name, course_id: course.id }, import_course_participants: true }.to_json,
+             headers: { 'Content-Type' => 'application/json', 'Authorization' => Authorization() }
+      end
+
+      it 'leaves the assignment roster empty when the roster copy is omitted' do
+        post_assignment(name: 'Without Roster', course_id: course.id)
+        expect(response).to have_http_status(:created)
+        expect(Assignment.find(JSON.parse(response.body)['id']).participants).to be_empty
+      end
+
+      it "enrolls the course's participants in the new assignment" do
+        post_with_roster('With Roster')
+        expect(response).to have_http_status(:created)
+        created = Assignment.find(JSON.parse(response.body)['id'])
+        expect(AssignmentParticipant.where(parent_id: created.id).pluck(:user_id)).to eq([student.id])
+      end
+
+      it 'rolls back the assignment when enrollment fails' do
+        allow(AssignmentParticipant).to receive(:find_or_add_participant).and_raise(ActiveRecord::RecordInvalid)
+        expect { post_with_roster('Broken Roster') }.not_to change(Assignment, :count)
+      end
+
+      it 'rejects importing participants when the assignment has no course' do
+        expect do
+          post '/assignments',
+               params: { assignment: { name: 'No Course' }, import_course_participants: true }.to_json,
+               headers: { 'Content-Type' => 'application/json', 'Authorization' => Authorization() }
+        end.not_to change(Assignment, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+    end
   end
 
   # -------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Participant < ApplicationRecord
+  include ParticipantImportExport
+
   # Associations
   belongs_to :user
   has_many   :join_team_requests, dependent: :destroy
@@ -12,6 +14,34 @@ class Participant < ApplicationRecord
   validates :user_id, presence: true
   validates :parent_id, presence: true
   validates :type, presence: true, inclusion: { in: %w[AssignmentParticipant CourseParticipant], message: "must be either 'AssignmentParticipant' or 'CourseParticipant'" }
+
+  # Find the user's participant record in this course or assignment, or create it.
+  # Returns the participant and a boolean indicating whether this call added it.
+  def self.find_or_add_participant(parent_id:, user:)
+    raise NotImplementedError, 'use AssignmentParticipant or CourseParticipant' if self == Participant
+
+    existing = find_by(parent_id: parent_id, user_id: user.id)
+    return [existing, false] if existing
+
+    participant = create!(parent_id: parent_id, user_id: user.id,
+                          handle: default_handle(parent_id, user))
+    [participant, true]
+  rescue ActiveRecord::RecordNotUnique
+    # A concurrent request enrolled the user first; the unique index rejected ours.
+    winner = find_by(parent_id: parent_id, user_id: user.id)
+    raise unless winner
+
+    [winner, false]
+  end
+
+  # The user's preferred handle if set and unused within this assignment/course,
+  # otherwise their username.
+  def self.default_handle(parent_id, user)
+    desired = user.handle.to_s.strip
+    return user.username if desired.empty? || exists?(parent_id: parent_id, handle: desired)
+
+    desired
+  end
 
   def retract_sent_invitations
     # do nothing. Invitations are only sent by AssignmentParticipants only.

@@ -1,4 +1,7 @@
 class ProjectTopic < ApplicationRecord
+  # The CSV importer passes each row to this concern with its destination assignment.
+  include ProjectTopicImportExport
+
   has_many :signed_up_teams, dependent: :destroy
   has_many :teams, through: :signed_up_teams
   belongs_to :assignment

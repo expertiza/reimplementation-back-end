@@ -55,20 +55,21 @@ RSpec.describe 'StudentTasks API', type: :request do
             instructor: instructor,
             institution: institution
           )
-          assignment = Assignment.create!(
-            name: "Sample Assignment",
-            instructor: instructor,
-            course: course
-          )
-          DueDate.create!(
-            parent: assignment,
-            due_at: 7.days.from_now,
-            deadline_name: 'Submission',
-            deadline_type_id: 1,
-            submission_allowed_id: 3,
-            review_allowed_id: 3
-          )
+          # One enrollment per (user, assignment) is enforced, so create five assignments
           5.times do |i|
+            assignment = Assignment.create!(
+              name: "Sample Assignment #{i}",
+              instructor: instructor,
+              course: course
+            )
+            DueDate.create!(
+              parent: assignment,
+              due_at: 7.days.from_now,
+              deadline_name: 'Submission',
+              deadline_type_id: 1,
+              submission_allowed_id: 3,
+              review_allowed_id: 3
+            )
             AssignmentParticipant.create!(
               user_id: studenta.id,
               parent_id: assignment.id,

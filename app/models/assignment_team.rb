@@ -2,6 +2,10 @@
 
 class AssignmentTeam < Team
   include Analytic::AssignmentTeamAnalytic
+  # The importer uses assignment_id from the request to find the Assignment
+  # whose teams are listed in the CSV.
+  def self.import_destination_model = Assignment
+
   # Each AssignmentTeam must belong to a specific assignment
   belongs_to :assignment, class_name: 'Assignment', foreign_key: 'parent_id'
   has_many :review_mappings, class_name: 'ReviewResponseMap', foreign_key: 'reviewee_id'

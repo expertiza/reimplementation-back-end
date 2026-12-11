@@ -218,22 +218,11 @@ module Authorization
   #   Instructor   — yes if they own the resource
   #   TA           — yes if they are mapped to the resource's course
   def current_user_can_manage?(resource)
-    return false unless user_logged_in? && resource
+    return false unless user_logged_in?
 
-    if current_user_has_admin_privileges?
-      instructor = resource_owning_instructor(resource)
-      return instructor.present? &&
-             (instructor.id == current_user.id || current_user_ancestor_of?(instructor))
-    end
-
-    return resource_owning_instructor(resource)&.id == current_user.id if current_user_is_a?('Instructor')
-
-    if current_user_is_a?('Teaching Assistant')
-      course = resource.is_a?(Course) ? resource : resource.course
-      return current_user_TAs_course?(course)
-    end
-
-    false
+    # The role rules live on User#can_manage? so models (e.g. CSV import/export permissions)
+    # and controllers share one implementation instead of each keeping a copy.
+    current_user.can_manage?(resource)
   end
 
   def current_user_has_all_heatgrid_data_privileges?(assignment)
@@ -307,14 +296,5 @@ module Authorization
   # Used as a subquery in index scoping for both CoursesController and AssignmentsController.
   def current_user_ta_course_ids
     TaMapping.where(user_id: current_user.id).select(:course_id)
-  end
-
-  # Returns the User who owns (instructed) the given resource.
-  # Assignments may inherit their instructor from their parent course.
-  def resource_owning_instructor(resource)
-    case resource
-    when Assignment then find_assignment_instructor(resource)
-    when Course     then resource.instructor
-    end
   end
 end

@@ -51,21 +51,17 @@ class AssignmentsController < ApplicationController
 
   # POST /assignments
   def create
-    assignment = Assignment.new(assignment_params)
-    # Instructor for an assignment is taken from the course instructor if the assignment
-    # belongs to a course; otherwise, the instructor is the current user.
-    # (If the assignment doesn't belong to a course, there can't be a TA, so we don't
-    # have to worry about that case. If an admin creates an assignment and wants it to
-    # belong to an instructor, they can impersonate the instructor instead.)
-    assignment.instructor_id = if assignment.course_id.present?
-                                 Course.find_by(id: assignment.course_id)&.instructor_id || current_user.id
-                               else
-                                 current_user.id
-                               end
-    if assignment.save
+    attributes = assignment_params.merge(creator: current_user)
+    assignment = if import_course_participants?
+                   Assignment.create_with_roster(attributes)
+                 else
+                   Assignment.create(attributes)
+                 end
+    if assignment.persisted?
       render json: assignment, status: :created
     else
-      render json: assignment.errors, status: :unprocessable_entity
+      render json: assignment.errors[:base].any? ? { error: assignment.errors[:base].first } : assignment.errors,
+             status: :unprocessable_entity
     end
   end
 
@@ -321,6 +317,11 @@ class AssignmentsController < ApplicationController
   end
 
   private
+
+  # True when the request asks to enroll the course's participants in the new assignment.
+  def import_course_participants?
+    ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
+  end
 
   # Only allow a list of trusted parameters through.
   def assignment_params

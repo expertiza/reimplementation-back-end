@@ -24,7 +24,12 @@ class Assignment < ApplicationRecord
   validates :name, presence: true
 
   # Virtual attributes not backed by a DB column
-  attr_accessor :title, :description
+  attr_accessor :title, :description, :creator
+
+  # For a request from a creator, use the course instructor or the creator for a standalone assignment.
+  before_validation on: :create, if: :creator do
+    self.instructor_id = course&.instructor_id || creator.id
+  end
 
   # Map frontend field names to the actual DB column names
   alias_attribute :review_strategy, :review_assignment_strategy
@@ -134,26 +139,37 @@ class Assignment < ApplicationRecord
   # The participant's handle is set, and the newly created participant is returned.
   # Raises an error if the user does not exist or if the user is already a participant.
   # Returns the newly created AssignmentParticipant.
-  def add_participant(user_id)
-    # Find the User with the provided user_id
-    user = User.find_by(id: user_id)
-    # Check if the user exists
+  def add_participant(user_or_id)
+    user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
     raise 'The user account does not exist' if user.nil?
 
-    # Check if the user is already a participant in the assignment
-    participant = AssignmentParticipant.find_by(parent_id: id, user_id: user.id)
-    if participant
-      # Raises error if the user is already a participant
-      raise "The user #{user.username} is already a participant."
+    participant, created = AssignmentParticipant.find_or_add_participant(parent_id: id, user: user)
+    raise "The user #{user.username} is already a participant." unless created
+
+    participant
+  end
+
+  # Create an assignment and enroll its course participants in one transaction.
+  def self.create_with_roster(attributes)
+    assignment = new(attributes)
+    unless assignment.course
+      assignment.errors.add(:base, 'The assignment must belong to a course to import its participants')
+      return assignment
     end
 
-    # Create a new AssignmentParticipant associated with the assignment and user
-    new_part = AssignmentParticipant.create(parent_id: id,
-                                            user_id: user.id)
-    # Set the participant's handle
-    new_part.set_handle
-    # Return the newly created AssignmentParticipant
-    new_part
+    transaction do
+      assignment.enroll_course_participants if assignment.save
+    end
+    assignment
+  end
+
+  # Enrolls the assignment's course participants (existing enrollments are left alone).
+  def enroll_course_participants
+    return if course_id.blank?
+
+    CourseParticipant.where(parent_id: course_id).includes(:user).find_each do |course_participant|
+      AssignmentParticipant.find_or_add_participant(parent_id: id, user: course_participant.user) if course_participant.user
+    end
   end
 
   # Remove a participant from the assignment based on the provided user_id.
