@@ -15,7 +15,6 @@ RSpec.describe 'Account Requests API', type: :request do
       role_id: @roles[:instructor].id,
       name: "Prof A",
       email: "testuser@example.com",
-      mru_directory_path: "/home/testuser",
       )
   }
 
@@ -144,7 +143,10 @@ RSpec.describe 'Account Requests API', type: :request do
             }
           }
         end
-        run_test!
+        run_test! do
+          # A request whose username is taken must not be persisted.
+          expect(AccountRequest.where(username: 'useracc').count).to eq(0)
+        end
       end
 
       # Create an Account Request whose email already exists in Users table

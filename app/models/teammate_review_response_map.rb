@@ -12,7 +12,10 @@ class TeammateReviewResponseMap < ResponseMap
   end
 
   def questionnaire_by_duty(duty_id)
-    duty_questionnaire = assignment.questionnaires.find(assignment_id: assignment.assignment_id, duty_id: duty_id).first
+    # The duty lives on the questionnaire itself (a rubric serves at most one
+    # duty), so resolution goes through the questionnaire's duty rather than
+    # the per-assignment binding.
+    duty_questionnaire = assignment.questionnaires.find_by(duty_id: duty_id)
     if duty_questionnaire.nil?
       questionnaire
     else

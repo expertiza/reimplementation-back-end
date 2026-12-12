@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 class QuestionAdvice < ApplicationRecord
-    belongs_to :item
+    self.table_name = 'question_advice'
+    belongs_to :item, foreign_key: 'question_id'
     def self.export_fields(_options)
       QuestionAdvice.columns.map(&:name)
     end

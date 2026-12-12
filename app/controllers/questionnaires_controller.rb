@@ -1,4 +1,6 @@
 class QuestionnairesController < ApplicationController
+  before_action :ensure_item_scores_non_negative, only: :update
+
   # Index method returns the list of JSON objects of the questionnaire.
   # Supports an optional ?type= query parameter to filter by questionnaire_type.
   # GET on /questionnaires
@@ -95,9 +97,24 @@ class QuestionnairesController < ApplicationController
 
   private
 
+  # API-level constraint: questionnaire item scores must be non-negative.
+  # The Questionnaire model itself only enforces min < max (negative values
+  # are legal at the model level), so the controller rejects negative scores
+  # with a 422 response, as specified by the questionnaires request specs.
+  def ensure_item_scores_non_negative
+    return unless params[:questionnaire].present?
+
+    # The model attributes are min_item_score / max_item_score (the *_question_score
+    # names were legacy aliases); the guard must check the names the client sends.
+    errors = []
+    errors << 'Minimum item score cannot be negative' if params[:questionnaire][:min_item_score].to_i.negative?
+    errors << 'Maximum item score cannot be negative' if params[:questionnaire][:max_item_score].to_i.negative?
+    render json: errors, status: :unprocessable_entity if errors.any?
+  end
+
   def questionnaire_params
     params.require(:questionnaire).permit(
-      :name, :questionnaire_type, :private, :min_item_score, :max_item_score, :instructor_id,
+      :name, :questionnaire_type, :private, :min_item_score, :max_item_score, :instructor_id, :duty_id,
       items_attributes: %i[id txt item_type weight seq min_label max_label
                            alternatives size break_before _destroy]
     )
