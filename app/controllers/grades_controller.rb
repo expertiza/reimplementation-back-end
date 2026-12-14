@@ -295,23 +295,9 @@ class GradesController < ApplicationController
     {
       assignment_name:        @assignment.name,
       reviews_of_our_work:    reviews_of_our_work,
-      review_map_ids:         submitted_map_ids_by_round(reviews_of_our_work, reviews_of_our_work_maps),
       avg_score_of_our_work:  avg_score_of_our_work,
       team_members:           team_members
     }
-  end
-
-  # For each round (in sorted-key order, as the heatgrid shows them), the maps behind its
-  # "Review N" columns; used to list the files attached to each review.
-  def submitted_map_ids_by_round(rounds, maps)
-    rounds.keys.sort.map do |key|
-      round = key.to_s.split('-').last.to_i
-      # Same order as the columns, which accumulate_round_scores sorts by reviewer name.
-      maps.each_with_index
-          .select { |map, _| heatgrid_column?(map, round) }
-          .sort_by { |map, index| heatgrid_reviewer_name(map.reviewer, index).to_s.downcase }
-          .map { |map, _| map.id }
-    end
   end
 
   # returns the heatgrid data required for a participant to view their scores and average score of their work for an assignment
@@ -474,25 +460,20 @@ class GradesController < ApplicationController
     round_scores
   end
 
-  # A map gets a column only if its response for the round has scored answers (see accumulate_round_scores).
-  def heatgrid_column?(map, round)
-    response = map.responses.select { |r| r.round == round && r.is_submitted }.last
-    response.present? && response.scores.any? { |s| s.item.item_type != 'SectionHeader' }
-  end
-
-  def heatgrid_reviewer_name(reviewer, index)
-    current_user_has_all_heatgrid_data_privileges?(@assignment) ? reviewer&.fullname : "Participant #{index + 1}"
-  end
-
   def get_answer(score, index, response = nil)
     response ||= score.response
 
-    reviewer_name = heatgrid_reviewer_name(response&.reviewer, index)
+    reviewer_name = if current_user_has_all_heatgrid_data_privileges?(@assignment)
+                     response&.reviewer&.fullname
+                   else
+                     "Participant #{index + 1}"
+                   end
 
     reviewee_name = response&.reviewee&.fullname
 
     {
       id:            score.id,
+      map_id:        response&.map_id,
       item_id:       score.item_id,
       txt:           score.item.txt,
       answer:        score.answer,

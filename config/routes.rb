@@ -115,7 +115,6 @@ Rails.application.routes.draw do
       # Student review list and review form
       scope '/assignments/:assignment_id' do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
-        get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
         get 'student_quizzes/list', to: 'student_quizzes#list', as: :student_quizzes_list
       end
 

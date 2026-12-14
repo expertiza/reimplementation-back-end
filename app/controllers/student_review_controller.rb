@@ -33,67 +33,7 @@ class StudentReviewController < ApplicationController
     }
   end
 
-  # Return the questionnaire and any answers that have been saved for this review.
-  # GET /assignments/:assignment_id/student_review/:mapping_id/form
-  def form
-    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
-    unless mapping
-      return render json: { error: 'No review found with that ID for this assignment.' },
-                    status: :not_found
-    end
-    unless reviewer_for?(mapping)
-      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
-    end
-
-    reviewee        = mapping.reviewee
-    current         = mapping.current_response
-    topic           = topic_of(reviewee) if reviewee.is_a?(AssignmentTeam)
-
-    render json: {
-      assignment_id: @assignment.id,
-      assignment_name: @assignment.name,
-      mapping_id: mapping.id,
-      reviewee_team_name: reviewee.try(:name),
-      topic_name: topic&.topic_name,
-      questionnaire: rubric_for(mapping, current)&.form_json,
-      response: serialize_response(current)
-    }
-  end
-
   private
-
-  # Returns true if the current participant is the reviewer for this mapping,
-  # accounting for team-based review where the reviewer is a team rather than an individual.
-  def reviewer_for?(mapping)
-    if mapping.reviewing_is_done_by_teams?
-      team_reviewer?(mapping)
-    else
-      mapping.reviewer_id == @participant.id
-    end
-  end
-
-  # Returns true if the current user belongs to the team that is the reviewer for this mapping.
-  # Invoked when the assignment uses team-based reviews (reviewing_is_done_by_teams?).
-  def team_reviewer?(mapping)
-    mapping.reviewer.is_a?(AssignmentTeam) &&
-      mapping.reviewer.participants.exists?(user_id: current_user.id)
-  end
-
-  # Serializes a Response record into a hash for the API response, including its answers.
-  # Returns nil if no response exists yet.
-  def serialize_response(response)
-    return nil unless response
-
-    {
-      id: response.id,
-      is_submitted: response.is_submitted,
-      additional_comment: response.additional_comment,
-      updated_at: response.updated_at,
-      answers: response.scores.map do |a|
-        { id: a.id, item_id: a.item_id, answer: a.answer, comments: a.comments }
-      end
-    }
-  end
 
   # Called before every action to load the assignment and verify the current user
   # is a participant; renders 403 and halts the action if they are not.
@@ -107,11 +47,6 @@ class StudentReviewController < ApplicationController
   # when reviews are done by teams, otherwise the participant's own id.
   def reviewer_id_for(participant)
     @assignment.is_review_done_by_teams ? participant.team&.id || participant.id : participant.id
-  end
-
-  # A saved review is shown with the rubric it was answered on.
-  def rubric_for(mapping, response)
-    response&.questionnaire_of_answers || mapping.current_questionnaire
   end
 
   def topic_of(team)
