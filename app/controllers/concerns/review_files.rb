@@ -25,10 +25,7 @@ module ReviewFiles
 
     name = FileHelper.clean_filename(uploaded.original_filename.tr('\\', '/'))
     FileUtils.mkdir_p(@review_dir)
-    # EXCL: never replace an earlier upload silently.
-    File.open(File.join(@review_dir, name), File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |f|
-      f.write(uploaded.read)
-    end
+    write_new_file(File.join(@review_dir, name), uploaded)
     render json: { name: name }, status: :created
   rescue Errno::EEXIST
     file_error('A file with that name is already attached. Delete it first or rename yours.', :conflict)
@@ -52,6 +49,18 @@ module ReviewFiles
   end
 
   private
+
+  # EXCL: never replace an earlier upload silently. A failed write leaves nothing behind.
+  def write_new_file(path, uploaded)
+    created = false
+    File.open(path, File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |f|
+      created = true
+      f.write(uploaded.read)
+    end
+  rescue StandardError
+    FileUtils.rm_f(path) if created
+    raise
+  end
 
   def upload_error(uploaded)
     return 'No file provided.' unless uploaded.respond_to?(:original_filename)
@@ -77,7 +86,7 @@ module ReviewFiles
 
   # Why this request may not add or delete files, or nil.
   def change_refusal(map)
-    return if request.get?
+    return if request.get? || request.head?
 
     current = map.current_response
     return 'The review has been submitted; its files are locked.' if current&.is_submitted

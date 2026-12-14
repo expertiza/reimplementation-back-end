@@ -58,8 +58,6 @@ class ParticipantsController < ApplicationController
     authorization = validate_authorization
     return unless authorization
 
-    permissions = retrieve_participant_permissions(authorization)
-
     # add_participant raises an error if the user is already a participant
     begin
       participant = assignment.add_participant(user)
@@ -67,11 +65,7 @@ class ParticipantsController < ApplicationController
       render json: { error: e.message }, status: :unprocessable_entity
       return
     end
-    participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    apply_authorization(participant, authorization)
 
     if participant.save
       render json: participant, status: :created
@@ -89,13 +83,7 @@ class ParticipantsController < ApplicationController
     authorization = validate_authorization
     return unless authorization
 
-    permissions = retrieve_participant_permissions(authorization)
-
-    participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    apply_authorization(participant, authorization)
 
     if participant.save
       render json: participant, status: :created
@@ -152,6 +140,15 @@ class ParticipantsController < ApplicationController
   end
 
   private
+
+  # Sets the authorization and the permissions that come with it
+  def apply_authorization(participant, authorization)
+    participant.assign_attributes(
+      retrieve_participant_permissions(authorization)
+        .slice(:can_submit, :can_review, :can_take_quiz, :can_mentor)
+        .merge(authorization: authorization)
+    )
+  end
 
   # Filters participants based on the provided user
   # Returns participants ordered by their IDs

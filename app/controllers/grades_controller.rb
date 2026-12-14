@@ -308,7 +308,7 @@ class GradesController < ApplicationController
       round = key.to_s.split('-').last.to_i
       # Same order as the columns, which accumulate_round_scores sorts by reviewer name.
       maps.each_with_index
-          .select { |map, _| map.responses.any? { |r| r.round == round && r.is_submitted } }
+          .select { |map, _| heatgrid_column?(map, round) }
           .sort_by { |map, index| heatgrid_reviewer_name(map.reviewer, index).to_s.downcase }
           .map { |map, _| map.id }
     end
@@ -472,6 +472,12 @@ class GradesController < ApplicationController
     end
 
     round_scores
+  end
+
+  # A map gets a column only if its response for the round has scored answers (see accumulate_round_scores).
+  def heatgrid_column?(map, round)
+    response = map.responses.select { |r| r.round == round && r.is_submitted }.last
+    response.present? && response.scores.any? { |s| s.item.item_type != 'SectionHeader' }
   end
 
   def heatgrid_reviewer_name(reviewer, index)

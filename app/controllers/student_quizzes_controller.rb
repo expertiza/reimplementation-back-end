@@ -14,7 +14,7 @@ class StudentQuizzesController < ApplicationController
       return render json: { error: 'You are not a participant in this assignment.' }, status: :forbidden
     end
 
-    maps = QuizResponseMap.mappings_for_reviewer(participant.id).includes(:responses)
+    maps = QuizResponseMap.mappings_for_reviewer(participant.id).includes(:responses, :quiz_questionnaire)
     render json: {
       assignment_id: assignment.id,
       assignment_name: assignment.name,

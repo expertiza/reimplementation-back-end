@@ -44,7 +44,9 @@ RSpec.describe ReviewResponseMap, '#current_questionnaire' do
   it 'falls back to the last review rubric, never the teammate one' do
     review = link('ReviewQuestionnaire', 1)
     links = [link('TeammateReviewQuestionnaire', nil), review]
-    assignment = double(assignment_questionnaires: double(order: links))
+    relation = double(order: links)
+    allow(relation).to receive(:includes).and_return(relation)
+    assignment = double(assignment_questionnaires: relation)
     map = described_class.new
     allow(map).to receive_messages(assignment: assignment, current_round: 2)
 

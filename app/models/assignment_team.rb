@@ -119,7 +119,7 @@ class AssignmentTeam < Team
 
   # Whether the team has submitted work or not
   def has_submissions?
-    submitted_files.any? || submitted_hyperlinks.present?
+    submitted_files.any? || hyperlinks.any?
   end
 
   # Computes the weighted average peer review grade for this team across all reviewers.
@@ -204,11 +204,6 @@ class AssignmentTeam < Team
     raise 'The assignment cannot be found.' if assignment.nil?
 
     ReviewResponseMap.create(reviewee_id: id, reviewer_id: reviewer.get_reviewer.id, reviewed_object_id: assignment.id, reviewing_is_done_by_teams: assignment.is_review_done_by_teams)
-  end
-
-  # Whether the team has submitted work or not
-  def has_submissions?
-    submitted_files.any? || submitted_hyperlinks.present?
   end
 
   protected

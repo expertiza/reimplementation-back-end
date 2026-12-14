@@ -92,7 +92,7 @@ class AssignmentParticipant < Participant
       }
     end
 
-    ReviewResponseMap.where(reviewer_id: id).find_each do |map|
+    begun_review_maps.find_each do |map|
       # Every review the participant has begun, submitted or not (as in legacy)
       Response.where(map_id: map.id).order(updated_at: :desc).each do |response|
         timeline << {
@@ -123,5 +123,14 @@ class AssignmentParticipant < Participant
     end
 
     timeline.sort_by { |item| item['date'] }
+  end
+
+  private
+
+  # reviewer_id is a participant id, or a team id on team-reviewed maps; the two can collide.
+  def begun_review_maps
+    maps = ReviewResponseMap.where(reviewer_id: id, reviewing_is_done_by_teams: [false, nil])
+    own_team = team
+    own_team ? maps.or(ReviewResponseMap.where(reviewer_id: own_team.id, reviewing_is_done_by_teams: true)) : maps
   end
 end

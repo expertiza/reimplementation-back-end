@@ -243,7 +243,7 @@ class ResponsesController < ApplicationController
 
   # A saved review is shown with the rubric it was answered on.
   def rubric_for(map, response, round = nil)
-    response&.scores&.first&.item&.questionnaire || map.current_questionnaire(round)
+    response&.questionnaire_of_answers || map.current_questionnaire(round)
   end
 
   # As in legacy, files can be attached only when the rubric has an upload question.

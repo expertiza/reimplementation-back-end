@@ -11,13 +11,18 @@ class Response < ApplicationRecord
   alias map response_map
   delegate :reviewer_assignment, :response_assignment, :reviewee, :reviewer, to: :map
 
+  # The rubric the saved answers belong to; nil before anything is answered.
+  def questionnaire_of_answers
+    scores.first&.item&.questionnaire
+  end
+
   # return the questionnaire that belongs to the response.
   # For varying-round assignments, used_in_round matches response.round (1 or 2).
   # For single-round assignments, used_in_round is nil in the DB while response.round is 1,
   # so we fall back to the first AssignmentQuestionnaire when the round-specific lookup fails.
   def questionnaire
     # The rubric the answers belong to wins: the round lookup below cannot tell rubric types apart.
-    answered = scores.first&.item&.questionnaire
+    answered = questionnaire_of_answers
     return answered if answered
 
     assignment_questionnaires = reviewer_assignment.assignment_questionnaires

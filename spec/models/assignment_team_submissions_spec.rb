@@ -20,6 +20,13 @@ RSpec.describe AssignmentTeam, '#has_submissions?' do
     expect(team.has_submissions?).to be true
   end
 
+  it 'counts a link, but not an emptied link list' do
+    team.submitted_hyperlinks = YAML.dump(['http://example.com'])
+    expect(team.has_submissions?).to be true
+    team.submitted_hyperlinks = YAML.dump([])
+    expect(team.has_submissions?).to be false
+  end
+
   it 'is false before the team has a folder' do
     team.directory_num = nil
     expect(team.submitted_files).to eq([])

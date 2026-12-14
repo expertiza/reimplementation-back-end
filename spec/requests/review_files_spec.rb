@@ -66,6 +66,19 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it 'leaves nothing behind when writing an upload fails' do
+    allow_any_instance_of(ActionDispatch::Http::UploadedFile).to receive(:read).and_raise(Errno::ENOSPC)
+    upload('a.txt')
+    expect(response).to have_http_status(:internal_server_error)
+    expect(File.exist?("#{dir}/a.txt")).to be false
+  end
+
+  it 'answers HEAD on a submitted review like GET' do
+    Response.create!(map_id: map.id, is_submitted: true)
+    head "/responses/files?map_id=#{map.id}", headers: headers
+    expect(response).to have_http_status(:ok)
+  end
+
   it 'takes no upload when the rubric has no upload question' do
     upload_item.update!(item_type: 'Text area')
     upload('a.txt')

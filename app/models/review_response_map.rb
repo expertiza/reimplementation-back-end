@@ -70,7 +70,7 @@ class ReviewResponseMap < ResponseMap
   private
 
   def review_rubric_links
-    assignment.assignment_questionnaires.order(:id)
+    assignment.assignment_questionnaires.includes(:questionnaire).order(:id)
               .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
   end
 

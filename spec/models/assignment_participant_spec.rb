@@ -20,7 +20,8 @@ RSpec.describe AssignmentParticipant, type: :model do
                       deadline_type_id: 1, submission_allowed_id: 3, review_allowed_id: 3)
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
       feedback_relation = double('feedback_relation')
       allow(feedback_relation).to receive(:find_each)
       allow(FeedbackResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(feedback_relation)
@@ -37,7 +38,8 @@ RSpec.describe AssignmentParticipant, type: :model do
 
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each).and_yield(map)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
 
       ordered_scope = double('ordered_scope')
       allow(ordered_scope).to receive(:each).and_yield(submitted_response)
@@ -61,7 +63,8 @@ RSpec.describe AssignmentParticipant, type: :model do
 
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each).and_yield(map)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
 
       ordered_scope = double('ordered_scope')
       allow(ordered_scope).to receive(:each).and_yield(draft)
@@ -83,7 +86,8 @@ RSpec.describe AssignmentParticipant, type: :model do
 
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each).and_yield(map)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
 
       ordered_scope = double('ordered_scope')
       allow(ordered_scope).to receive(:each).and_yield(r1).and_yield(r2)
@@ -104,7 +108,8 @@ RSpec.describe AssignmentParticipant, type: :model do
 
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
 
       feedback_relation = double('feedback_relation')
       allow(feedback_relation).to receive(:find_each).and_yield(map)
@@ -126,7 +131,8 @@ RSpec.describe AssignmentParticipant, type: :model do
 
       review_relation = double('relation')
       allow(review_relation).to receive(:find_each)
-      allow(ReviewResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(review_relation)
+      allow(ReviewResponseMap).to receive(:where)
+        .with(reviewer_id: participant.id, reviewing_is_done_by_teams: [false, nil]).and_return(review_relation)
       feedback_relation = double('feedback_relation')
       allow(feedback_relation).to receive(:find_each)
       allow(FeedbackResponseMap).to receive(:where).with(reviewer_id: participant.id).and_return(feedback_relation)
@@ -134,6 +140,19 @@ RSpec.describe AssignmentParticipant, type: :model do
       timeline = participant.timeline_events
       dates = timeline.map { |t| t['date'] }
       expect(dates).to eq(dates.sort)
+    end
+  end
+
+  describe '#timeline_events with team reviewing' do
+    let!(:participant) { create(:assignment_participant, assignment: create(:assignment)) }
+
+    it 'leaves out the drafts of a reviewing team that happens to share the participant id' do
+      map = ReviewResponseMap.new(reviewer_id: participant.id, reviewee_id: participant.id,
+                                  reviewed_object_id: participant.parent_id, reviewing_is_done_by_teams: true)
+      map.save!(validate: false)
+      Response.create!(map_id: map.id, is_submitted: false)
+
+      expect(participant.timeline_events.map { |t| t['map_id'] }).not_to include(map.id)
     end
   end
 

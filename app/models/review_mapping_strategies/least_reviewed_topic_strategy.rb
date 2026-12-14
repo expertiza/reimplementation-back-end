@@ -42,7 +42,7 @@ module ReviewMappingStrategies
     end
 
     def submitted_topics
-      ProjectTopic.where(assignment_id: @assignment.id).select { |t| t.teams.any?(&:has_submissions?) }
+      ProjectTopic.where(assignment_id: @assignment.id).includes(:teams).select { |t| t.teams.any?(&:has_submissions?) }
     end
 
     def topic_threshold

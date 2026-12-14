@@ -46,7 +46,7 @@ class StudentReviewController < ApplicationController
     end
 
     reviewee        = mapping.reviewee
-    latest_response = mapping.responses.includes(:scores).max_by(&:id)
+    current         = mapping.current_response
     topic           = topic_of(reviewee) if reviewee.is_a?(AssignmentTeam)
 
     render json: {
@@ -55,8 +55,8 @@ class StudentReviewController < ApplicationController
       mapping_id: mapping.id,
       reviewee_team_name: reviewee.try(:name),
       topic_name: topic&.topic_name,
-      questionnaire: mapping.current_questionnaire&.form_json,
-      response: serialize_response(latest_response)
+      questionnaire: rubric_for(mapping, current)&.form_json,
+      response: serialize_response(current)
     }
   end
 
@@ -107,6 +107,11 @@ class StudentReviewController < ApplicationController
   # when reviews are done by teams, otherwise the participant's own id.
   def reviewer_id_for(participant)
     @assignment.is_review_done_by_teams ? participant.team&.id || participant.id : participant.id
+  end
+
+  # A saved review is shown with the rubric it was answered on.
+  def rubric_for(mapping, response)
+    response&.questionnaire_of_answers || mapping.current_questionnaire
   end
 
   def topic_of(team)
