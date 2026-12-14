@@ -116,6 +116,7 @@ Rails.application.routes.draw do
       scope '/assignments/:assignment_id' do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
         get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
+        get 'student_quizzes/list', to: 'student_quizzes#list', as: :student_quizzes_list
       end
 
       resources :signed_up_teams do
@@ -238,6 +239,13 @@ Rails.application.routes.draw do
         end
       end
       resources :responses do
+        collection do
+          get :form             # GET /responses/form?map_id=:id
+          get :files            # review attachments, all keyed by ?map_id=
+          post :files, action: :upload_file
+          delete :files, action: :delete_file
+          get :download_file
+        end
         member do
           patch :submit         # PATCH /responses/:id/submit
           patch :unsubmit       # PATCH /responses/:id/unsubmit

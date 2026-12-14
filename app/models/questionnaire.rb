@@ -122,6 +122,14 @@ class Questionnaire < ApplicationRecord
   end
 
   # Does this questionnaire contain checkbox-type items?
+  # Shape used by the response form endpoints.
+  def form_json
+    { id: id, name: name, min_item_score: min_item_score, max_item_score: max_item_score,
+      items: items.order(:seq).map do |i|
+        i.slice(:id, :txt, :item_type, :weight, :seq, :size, :alternatives, :min_label, :max_label, :break_before)
+      end }
+  end
+
   def checkbox_items?
     items.each { |item| return true if item.type == 'Checkbox' }
     false

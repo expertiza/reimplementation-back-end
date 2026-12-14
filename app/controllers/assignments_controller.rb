@@ -348,6 +348,7 @@ class AssignmentsController < ApplicationController
       :is_review_done_by_teams,                  # alias → reviewing_is_done_by_teams
       :allow_self_reviews,                       # alias → is_selfreview_enabled
       :reviews_visible_to_other_reviewers,       # alias → reviews_visible_to_all
+      :max_outstanding_reviews,                  # unfinished reviews a student may hold; 0 = no cap
       :has_max_review_limit,                     # virtual (no DB column, UI toggle only)
       :set_allowed_number_of_reviews_per_reviewer, # alias → num_reviews_allowed
       :set_required_number_of_reviews_per_reviewer, # alias → num_reviews_required

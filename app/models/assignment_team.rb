@@ -110,10 +110,11 @@ class AssignmentTeam < Team
     ReviewResponseMap.create(reviewee_id: id, reviewer_id: reviewer.get_reviewer.id, reviewed_object_id: assignment.id, reviewing_is_done_by_teams: assignment.is_review_done_by_teams)
   end
 
-  # Returns submitted files for this team.
-  # File storage is not yet implemented in the reimplementation — returns empty array as stub.
+  # Returns the files this team has uploaded (see SubmittedContentController#submit_file).
   def submitted_files
-    []
+    return [] unless directory_num
+
+    Dir.glob('**/*', base: path).map { |name| File.join(path, name) }.select { |file| File.file?(file) }
   end
 
   # Whether the team has submitted work or not

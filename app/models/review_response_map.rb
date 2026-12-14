@@ -8,6 +8,36 @@ class ReviewResponseMap < ResponseMap
     reviewing_is_done_by_teams? ? AssignmentTeam.find_by(id: reviewer_id) : super
   end
 
+  # Current round's questionnaire, then unscoped, then first.
+  # Legacy rule (Response#create_or_get_response): review again in a new round, or after the
+  # team resubmits. A response without a round counts as current so a draft is never dropped.
+  def outdated?(response)
+    return false if DueDate.current_stage_for(assignment) == 'Finished'
+    return true if response.round && response.round < current_round
+
+    response.is_submitted &&
+      SubmissionRecord.where(team_id: reviewee_id, assignment_id: reviewed_object_id)
+                      .where('updated_at > ?', response.updated_at).exists?
+  end
+
+  def new_response_round
+    current_round.nonzero?
+  end
+
+  # An assignment also links teammate, feedback etc. rubrics, often with no round either.
+  OTHER_RUBRIC_TYPES = /Teammate|Feedback|Quiz|Survey|Bookmark|Evaluation/
+
+  # This round's rubric, else the all-rounds one, else the last round that has one.
+  def current_questionnaire(round = nil)
+    round ||= current_round
+    aqs = assignment.assignment_questionnaires.order(:id)
+                    .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
+    aq = aqs.find { |a| round.positive? && a.used_in_round == round } ||
+         aqs.find { |a| a.used_in_round.nil? } ||
+         aqs.select(&:used_in_round).max_by(&:used_in_round)
+    aq&.questionnaire
+  end
+
   scope :for_assignment, ->(assignment_id) { where(reviewed_object_id: assignment_id) }
 
   # Returns the assignment associated with this review map.

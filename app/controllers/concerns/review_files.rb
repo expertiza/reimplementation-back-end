@@ -1,0 +1,83 @@
+# frozen_string_literal: true
+
+# Files a reviewer attaches to a peer review. They live on the file space, never the DB, in
+# "<reviewee team's submission dir>_review/<response map id>/", and are shared by every
+# version of that review.
+module ReviewFiles
+  extend ActiveSupport::Concern
+  include SubmittedContentHelper
+
+  included do
+    before_action :set_review_files_dir, only: %i[files upload_file download_file delete_file]
+  end
+
+  # GET /responses/files?map_id=:id
+  def files
+    names = Dir.exist?(@review_dir) ? Dir.children(@review_dir).sort : []
+    render json: names.map { |name| { name: name, size: File.size(File.join(@review_dir, name)) } }
+  end
+
+  # POST /responses/files?map_id=:id (multipart: uploaded_file)
+  def upload_file
+    uploaded = params[:uploaded_file]
+    return file_error('No file provided.', :bad_request) unless uploaded.respond_to?(:original_filename)
+
+    limit = SubmittedContentController::MAX_FILE_SIZE_MB
+    return file_error("File size must be smaller than #{limit}MB.", :bad_request) unless check_content_size(uploaded, limit)
+    unless valid_file_extension?(uploaded.original_filename)
+      return file_error("File extension not allowed. Supported extensions: #{ALLOWED_EXTENSIONS.join(', ')}.", :bad_request)
+    end
+
+    name = FileHelper.clean_filename(uploaded.original_filename.tr('\\', '/'))
+    FileUtils.mkdir_p(@review_dir)
+    # EXCL: never replace an earlier upload silently.
+    File.open(File.join(@review_dir, name), File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |f|
+      f.write(uploaded.read)
+    end
+    render json: { name: name }, status: :created
+  rescue Errno::EEXIST
+    file_error('A file with that name is already attached. Delete it first or rename yours.', :conflict)
+  end
+
+  # GET /responses/download_file?map_id=:id&name=:name
+  def download_file
+    path = review_file_path
+    return file_error('File not found.', :not_found) unless path
+
+    send_file path, disposition: 'attachment'
+  end
+
+  # DELETE /responses/files?map_id=:id&name=:name
+  def delete_file
+    path = review_file_path
+    return file_error('File not found.', :not_found) unless path
+
+    File.delete(path)
+    head :no_content
+  end
+
+  private
+
+  def set_review_files_dir
+    map = ReviewResponseMap.find_by(id: params[:map_id])
+    team = map&.reviewee
+    return file_error('This response does not take files.', :not_found) unless team.is_a?(AssignmentTeam)
+
+    if (request.post? || request.delete?) && map.current_response&.is_submitted
+      return file_error('The review has been submitted; its files are locked.', :forbidden)
+    end
+
+    team.set_team_directory_num
+    @review_dir = "#{team.path}_review/#{map.id}"
+  end
+
+  # basename keeps the name inside the review's own folder.
+  def review_file_path
+    path = File.join(@review_dir, File.basename(params[:name].to_s))
+    path if File.file?(path)
+  end
+
+  def file_error(message, status)
+    render json: { error: message }, status: status
+  end
+end

@@ -48,7 +48,7 @@ RSpec.describe ResponsesController, type: :controller do
       signup = instance_double('SignedUpTeam', project_topic: topic)
       signups = double('SignedUpTeams')
       reviewee = instance_double('Team', signed_up_teams: signups)
-      map = instance_double('ResponseMap', assignment: assignment, reviewee: reviewee)
+      map = instance_double('ResponseMap', reviewer_assignment: assignment, reviewee: reviewee)
 
       expect(signups).to receive(:joins).with(:project_topic).and_return(signups)
       expect(signups).to receive(:find_by).with(project_topics: { assignment_id: assignment.id }).and_return(signup)
@@ -59,9 +59,32 @@ RSpec.describe ResponsesController, type: :controller do
     it 'returns nil when the reviewee does not support topic signups' do
       assignment = instance_double('Assignment', id: 44)
       reviewee = instance_double('Participant')
-      map = instance_double('ResponseMap', assignment: assignment, reviewee: reviewee)
+      map = instance_double('ResponseMap', reviewer_assignment: assignment, reviewee: reviewee)
 
       expect(controller.send(:reviewee_topic_for, map)).to be_nil
+    end
+  end
+
+  describe 'GET #form' do
+    it 'returns 404 when the map does not exist' do
+      allow(ResponseMap).to receive(:find_by).with(id: '1').and_return(nil)
+      get :form, params: { map_id: 1 }
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it 'renders the map questionnaire for any map type, with no response yet' do
+      assignment = instance_double('Assignment', id: 5, name: 'A1')
+      questionnaire = instance_double('Questionnaire', form_json: { id: 9, items: [] })
+      map = instance_double('QuizResponseMap', id: 1, reviewer_assignment: assignment, reviewee: nil,
+                            response_map_label: 'Quiz', current_questionnaire: questionnaire,
+                            current_response: nil)
+      allow(ResponseMap).to receive(:find_by).with(id: '1').and_return(map)
+
+      get :form, params: { map_id: 1 }
+
+      body = JSON.parse(response.body)
+      expect(body).to include('label' => 'Quiz', 'assignment_id' => 5, 'response' => nil)
+      expect(body['questionnaire']['id']).to eq(9)
     end
   end
 
@@ -154,7 +177,7 @@ RSpec.describe ResponsesController, type: :controller do
   end
 
   describe 'POST #create' do
-    let(:response_map) { double('ResponseMap', id: 123) }
+    let(:response_map) { double('ResponseMap', id: 123, new_response_round: 2) }
     let(:response_double) { double('Response') }
 
     before do
@@ -310,7 +333,7 @@ RSpec.describe ResponsesController, type: :controller do
       allow(controller).to receive(:set_response) { controller.instance_variable_set(:@response, response_double) }
       allow(response_double).to receive(:rubric_label).and_return('Response')
       allow(response_double).to receive(:response_map).and_return(response_map_double)
-      allow(response_map_double).to receive(:assignment).and_return(assignment_double)
+      allow(response_map_double).to receive(:reviewer_assignment).and_return(assignment_double)
       allow(controller).to receive(:reviewee_topic_for).with(response_map_double).and_return(nil)
       allow(response_double).to receive(:updated_at).and_return(server_ts)
     end

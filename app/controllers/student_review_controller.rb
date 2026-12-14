@@ -55,7 +55,7 @@ class StudentReviewController < ApplicationController
       mapping_id: mapping.id,
       reviewee_team_name: reviewee.try(:name),
       topic_name: topic&.topic_name,
-      questionnaire: serialize_questionnaire(@assignment),
+      questionnaire: mapping.current_questionnaire&.form_json,
       response: serialize_response(latest_response)
     }
   end
@@ -77,28 +77,6 @@ class StudentReviewController < ApplicationController
   def team_reviewer?(mapping)
     mapping.reviewer.is_a?(AssignmentTeam) &&
       mapping.reviewer.participants.exists?(user_id: current_user.id)
-  end
-
-  # Finds the active questionnaire for the assignment (current round first,
-  # then unscoped, then first) and returns a serialized hash for the API response.
-  def serialize_questionnaire(assignment)
-    current_round = DueDate.current_round_number_for(assignment)
-    aq = assignment.assignment_questionnaires.find_by(used_in_round: current_round) if current_round.positive?
-    aq ||= assignment.assignment_questionnaires.find_by(used_in_round: nil)
-    aq ||= assignment.assignment_questionnaires.first
-    q = aq&.questionnaire
-    return nil unless q
-
-    {
-      id: q.id,
-      name: q.name,
-      min_item_score: q.min_item_score,
-      max_item_score: q.max_item_score,
-      items: q.items.order(:seq).map do |item|
-        { id: item.id, txt: item.txt, item_type: item.item_type,
-          weight: item.weight, seq: item.seq }
-      end
-    }
   end
 
   # Serializes a Response record into a hash for the API response, including its answers.
@@ -131,14 +109,6 @@ class StudentReviewController < ApplicationController
     @assignment.is_review_done_by_teams ? participant.team&.id || participant.id : participant.id
   end
 
-  # Returns 'completed', 'in_progress', or 'not_started' based on the most recent response for the mapping.
-  def review_status(map)
-    last_response = map.responses.max_by(&:id)
-    return 'not_started' unless last_response
-
-    last_response.is_submitted ? 'completed' : 'in_progress'
-  end
-
   # Serializes a ReviewResponseMap into the shape returned by the list endpoint.
   def serialize_mapping(map)
     topic = SignedUpTeam.find_by(team_id: map.reviewee&.id)&.project_topic
@@ -149,8 +119,18 @@ class StudentReviewController < ApplicationController
       reviewee_team_name: map.reviewee&.name,
       topic_id: topic&.id,
       topic_name: topic&.topic_name,
-      status: review_status(map),
-      submission_updated: map.has_submission_been_updated?
+      status: map.status,
+      # Round the action link opens: the review being worked on, else the one about to start.
+      round: map.current_response&.round || map.new_response_round,
+      submission_updated: map.has_submission_been_updated?,
+      previous_versions: previous_versions(map)
     }
+  end
+
+  # Submitted responses other than the one being worked on, newest first.
+  def previous_versions(map)
+    (map.responses.select(&:is_submitted) - [map.current_response])
+      .sort_by(&:id).reverse
+      .map { |r| { response_id: r.id, round: r.round, updated_at: r.updated_at } }
   end
 end

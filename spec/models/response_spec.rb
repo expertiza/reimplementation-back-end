@@ -132,6 +132,13 @@ describe Response do
   describe '#questionnaire' do
     let(:questionnaire_obj) { instance_double(Questionnaire) }
 
+    it 'returns the rubric the answers belong to, without consulting the round' do
+      item.questionnaire = questionnaire
+
+      expect(response).not_to receive(:reviewer_assignment)
+      expect(response.questionnaire).to eq(questionnaire)
+    end
+
     context 'varying-round assignment (used_in_round matches response.round)' do
       it 'returns the questionnaire for the matching round' do
         aq = instance_double(AssignmentQuestionnaire, questionnaire: questionnaire_obj)

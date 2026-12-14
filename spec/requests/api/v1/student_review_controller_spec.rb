@@ -124,6 +124,27 @@ RSpec.describe 'StudentReview API', type: :request do
         end
       end
 
+      response '200', 'lists earlier submitted versions' do
+        let(:assignment_id) { assignment.id }
+
+        let!(:mapping) do
+          ReviewResponseMap.create!(
+            reviewer_id: participant.id,
+            reviewee_id: reviewee_team.id,
+            reviewed_object_id: assignment.id
+          )
+        end
+
+        let!(:older) { Response.create!(map_id: mapping.id, is_submitted: true, round: 1) }
+        let!(:latest) { Response.create!(map_id: mapping.id, is_submitted: true, round: 1) }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['reviews'].first['round']).to eq(1)
+          expect(data['reviews'].first['previous_versions'].map { |v| v['response_id'] }).to eq([older.id])
+        end
+      end
+
       response '200', 'marks review as in_progress when response started but not submitted' do
         let(:assignment_id) { assignment.id }
 

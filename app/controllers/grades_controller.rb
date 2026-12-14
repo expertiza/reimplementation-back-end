@@ -295,9 +295,19 @@ class GradesController < ApplicationController
     {
       assignment_name:        @assignment.name,
       reviews_of_our_work:    reviews_of_our_work,
+      review_map_ids:         submitted_map_ids_by_round(reviews_of_our_work, reviews_of_our_work_maps),
       avg_score_of_our_work:  avg_score_of_our_work,
       team_members:           team_members
     }
+  end
+
+  # For each round (in sorted-key order, as the heatgrid shows them), the maps behind its
+  # "Review N" columns; used to list the files attached to each review.
+  def submitted_map_ids_by_round(rounds, maps)
+    rounds.keys.sort.map do |key|
+      round = key.to_s.split('-').last.to_i
+      maps.select { |map| map.responses.any? { |r| r.round == round && r.is_submitted } }.map(&:id)
+    end
   end
 
   # returns the heatgrid data required for a participant to view their scores and average score of their work for an assignment

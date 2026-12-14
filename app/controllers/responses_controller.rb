@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ResponsesController < ApplicationController
+  include ReviewFiles
+
   before_action :set_response, only: [:show, :update, :submit, :unsubmit, :destroy]
 
   # Authorization: determines if current user can perform the action
@@ -8,33 +10,34 @@ class ResponsesController < ApplicationController
     case action_name
     when 'show'
       resp = Response.find_by(id: params[:id])
-      return false unless resp&.response_map&.assignment
+      return false unless resp&.response_map&.reviewer_assignment
       current_user_owns_response?(resp) ||
-        current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+        current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
-    when 'create'
-      map_id = params[:response_map_id] || params[:map_id]
-      map = ResponseMap.find_by(id: map_id)
-      return false unless map && map.assignment
+    when 'create', 'form', 'files', 'upload_file', 'download_file', 'delete_file'
+      # Quiz/survey maps have no assignment column, so go through the reviewer's assignment.
+      map = ResponseMap.find_by(id: params[:response_map_id] || params[:map_id])
+      return false unless map
 
-      # Reviewer, teaching staff (instructor/TA), or admin ancestor of instructor
+      assignment = map.reviewer_assignment
       response_owner?(map) ||
-        current_user_teaching_staff_of_assignment?(map.assignment.id) ||
-        parent_admin_for_assignment?(map.assignment)
+        (%w[files download_file].include?(action_name) && author_of_reviewed_work?(map)) ||
+        (assignment && (current_user_teaching_staff_of_assignment?(assignment.id) ||
+                        parent_admin_for_assignment?(assignment)))
 
     when 'update', 'submit'
       resp = Response.find_by(id: params[:id])
-      return false unless resp && resp.response_map&.assignment
+      return false unless resp && resp.response_map&.reviewer_assignment
 
       current_user_owns_response?(resp) ||
-        current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+        current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
 
     when 'unsubmit', 'destroy'
       resp = Response.find_by(id: params[:id])
-      return false unless resp && resp.response_map&.assignment
+      return false unless resp && resp.response_map&.reviewer_assignment
 
-      current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+      current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
 
     else
@@ -57,6 +60,44 @@ class ResponsesController < ApplicationController
     }
   end
 
+  # GET /responses/form?map_id=:id[&response_id=:id]
+  # response_id opens one saved version of the same map, read-only.
+  # Everything the UI needs to render the form for any response map (review, quiz, survey...).
+  def form
+    map = ResponseMap.find_by(id: params[:map_id])
+    return render json: { error: 'ResponseMap not found' }, status: :not_found unless map
+
+    assignment = map.reviewer_assignment
+    reviewee = map.reviewee
+    team = reviewee if reviewee.is_a?(AssignmentTeam)
+    topic = team && SignedUpTeam.find_by(team_id: team.id)&.project_topic
+    if params[:response_id]
+      # Looked up through the map, which is what authorization was checked against.
+      current = map.responses.find_by(id: params[:response_id])
+      return render json: { error: 'Response not found' }, status: :not_found unless current
+    else
+      current = map.current_response
+    end
+    # A saved review is shown with the rubric it was answered on.
+    rubric = current&.scores&.first&.item&.questionnaire ||
+             map.current_questionnaire(params[:response_id] && current.round)
+    render json: {
+      map_id: map.id,
+      label: map.response_map_label,
+      accepts_files: map.is_a?(ReviewResponseMap),
+      assignment_id: assignment&.id,
+      assignment_name: assignment&.name,
+      reviewee_name: reviewee.try(:name),
+      topic_name: topic&.topic_name,
+      questionnaire: rubric&.form_json,
+      response: current && {
+        id: current.id, is_submitted: current.is_submitted, additional_comment: current.additional_comment,
+        updated_at: current.updated_at,
+        answers: current.scores.map { |a| a.slice(:id, :item_id, :answer, :comments) }
+      }
+    }
+  end
+
   # POST /responses
   def create
     @response_map = ResponseMap.find_by(id: params[:response_map_id] || params[:map_id])
@@ -65,6 +106,7 @@ class ResponsesController < ApplicationController
     @response = Response.new(
       map_id: @response_map.id,
       is_submitted: false,
+      round: @response_map.new_response_round,
       created_at: Time.current
     )
 
@@ -110,7 +152,7 @@ class ResponsesController < ApplicationController
     end
     response_map = @response.response_map
     # Check deadline
-    unless DueDate.assignment_open_for?(action: :submission, assignment: response_map&.assignment, topic: reviewee_topic_for(response_map))
+    unless DueDate.assignment_open_for?(action: :submission, assignment: response_map&.reviewer_assignment, topic: reviewee_topic_for(response_map))
       return render json: { error: "#{response_label} deadline has passed" }, status: :forbidden
     end
 
@@ -190,13 +232,20 @@ class ResponsesController < ApplicationController
   # instructor, which is the rule used to reopen/delete responses and to let an
   # admin act on a response map during creation.
   def parent_admin_for_response?(response) # TODO: move this to generic parent-admin helper if we find more use cases
-    assignment = response&.response_map&.assignment
+    assignment = response&.response_map&.reviewer_assignment
     parent_admin_for_assignment?(assignment)
   end
 
   def parent_admin_for_assignment?(assignment)  # TODO: move this to generic parent-admin helper if we find more use cases. mention the admin who created the instructor i
     instructor = assignment && find_assignment_instructor(assignment)
     user_logged_in? && current_user_is_a?('Administrator') && instructor && current_user_ancestor_of?(instructor)
+  end
+
+  # Authors may read a review's attachments once that review has been submitted.
+  def author_of_reviewed_work?(map)
+    team = map.reviewee
+    user_logged_in? && team.is_a?(AssignmentTeam) && team.users.include?(current_user) &&
+      Response.exists?(map_id: map.id, is_submitted: true)
   end
 
   def response_owner?(map)
@@ -214,7 +263,7 @@ class ResponsesController < ApplicationController
 
   # Keep response-map-to-topic lookup here; deadline comparison belongs on DueDate.
   def reviewee_topic_for(response_map)
-    assignment = response_map&.assignment
+    assignment = response_map&.reviewer_assignment
     reviewee = response_map&.reviewee
     return nil unless assignment && reviewee.respond_to?(:signed_up_teams)
 

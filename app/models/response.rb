@@ -16,6 +16,10 @@ class Response < ApplicationRecord
   # For single-round assignments, used_in_round is nil in the DB while response.round is 1,
   # so we fall back to the first AssignmentQuestionnaire when the round-specific lookup fails.
   def questionnaire
+    # The rubric the answers belong to wins: the round lookup below cannot tell rubric types apart.
+    answered = scores.first&.item&.questionnaire
+    return answered if answered
+
     assignment_questionnaires = reviewer_assignment.assignment_questionnaires
     # Primary lookup: find the AQ whose round matches this response's round.
     aq = assignment_questionnaires.find_by(used_in_round: round)
