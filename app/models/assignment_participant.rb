@@ -93,6 +93,7 @@ class AssignmentParticipant < Participant
     end
 
     begun_review_maps.find_each do |map|
+      current_id = nil # looked up once, and only if the map has a draft
       # Every review the participant has begun, submitted or not (as in legacy)
       Response.where(map_id: map.id).order(updated_at: :desc).each do |response|
         timeline << {
@@ -100,7 +101,7 @@ class AssignmentParticipant < Participant
           'map_id' => map.id,
           'name' => "Round #{response.round} peer review",
           # The draft still being written opens for editing; anything else opens read-only
-          'editable' => !response.is_submitted && response.id == map.current_response&.id,
+          'editable' => !response.is_submitted && response.id == (current_id ||= map.current_response&.id || 0),
           'date'  => response.updated_at.iso8601,
           'type'  => ExpertizaConstants::DeadlineTypes::REVIEW,
           'round' => response.round

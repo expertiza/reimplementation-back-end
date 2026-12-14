@@ -38,6 +38,16 @@ RSpec.describe 'items', type: :request do
   describe 'parameter compatibility' do
     let(:headers) { { 'Authorization' => "Bearer #{token}" } }
 
+    it 'retrieves an upload item, which has no options to render' do
+      item = Item.create!(questionnaire: questionnaire, txt: 'Attach notes', item_type: 'Upload file', seq: 1,
+                          break_before: true)
+
+      get "/items/#{item.id}", headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['rendered_item']).to eq('')
+    end
+
     it 'creates an item without seq and preserves the preferred type' do
       post '/items', params: { questionnaire_id: questionnaire.id, prompt: 'New item',
                                item_type: 'multiple_choice' }, headers: headers, as: :json

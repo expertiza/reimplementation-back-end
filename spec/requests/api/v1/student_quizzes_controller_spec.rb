@@ -36,8 +36,14 @@ RSpec.describe 'StudentQuizzes API', type: :request do
         end
 
         before do
-          QuizResponseMap.new(reviewed_object_id: quiz.id, reviewer_id: participant.id, reviewee_id: 0)
-                         .save!(validate: false)
+          other = User.create!(username: 'sq_other', password_digest: 'password', role_id: @roles[:student].id,
+                               name: 'SQ Other', email: 'sq_other@example.com')
+          other_participant = AssignmentParticipant.create!(user_id: other.id, parent_id: assignment.id,
+                                                            handle: other.username)
+          [participant, other_participant].each do |reviewer|
+            QuizResponseMap.new(reviewed_object_id: quiz.id, reviewer_id: reviewer.id, reviewee_id: 0)
+                           .save!(validate: false)
+          end
         end
 
         run_test! do |response|
