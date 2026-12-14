@@ -10,7 +10,9 @@ class StudentQuizzesController < ApplicationController
   def list
     assignment = Assignment.find(params[:assignment_id])
     participant = AssignmentParticipant.find_by(parent_id: assignment.id, user_id: current_user.id)
-    return render json: { error: 'You are not a participant in this assignment.' }, status: :forbidden unless participant
+    unless participant
+      return render json: { error: 'You are not a participant in this assignment.' }, status: :forbidden
+    end
 
     maps = QuizResponseMap.mappings_for_reviewer(participant.id).includes(:responses)
     render json: {

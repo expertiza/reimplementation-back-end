@@ -76,8 +76,8 @@ RSpec.describe ResponsesController, type: :controller do
       assignment = instance_double('Assignment', id: 5, name: 'A1')
       questionnaire = instance_double('Questionnaire', form_json: { id: 9, items: [] })
       map = instance_double('QuizResponseMap', id: 1, reviewer_assignment: assignment, reviewee: nil,
-                            response_map_label: 'Quiz', current_questionnaire: questionnaire,
-                            current_response: nil)
+                                               response_map_label: 'Quiz', current_questionnaire: questionnaire,
+                                               current_response: nil)
       allow(ResponseMap).to receive(:find_by).with(id: '1').and_return(map)
 
       get :form, params: { map_id: 1 }

@@ -241,7 +241,7 @@ Rails.application.routes.draw do
       resources :responses do
         collection do
           get :form             # GET /responses/form?map_id=:id
-          get :files            # review attachments, all keyed by ?map_id=
+          get :files            # files attached to reviews, all keyed by ?map_id=
           post :files, action: :upload_file
           delete :files, action: :delete_file
           get :download_file

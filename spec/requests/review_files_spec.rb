@@ -15,7 +15,17 @@ RSpec.describe 'Review file attachments', type: :request do
   let(:root) { Dir.mktmpdir }
   let(:dir) { "#{root}/1_review/#{map.id}" }
 
+  let(:rubric) do
+    ReviewQuestionnaire.create!(name: 'Files Rubric', questionnaire_type: 'ReviewQuestionnaire', private: false,
+                                min_item_score: 0, max_item_score: 5, instructor_id: assignment.instructor_id)
+  end
+  let!(:upload_item) do
+    Item.create!(questionnaire: rubric, txt: 'Attach your notes', item_type: 'Upload file',
+                 seq: 1, weight: 0, break_before: true)
+  end
+
   before do
+    AssignmentQuestionnaire.create!(assignment: assignment, questionnaire: rubric)
     allow_any_instance_of(AssignmentTeam).to receive(:set_team_directory_num)
     allow_any_instance_of(AssignmentTeam).to receive(:path).and_return("#{root}/1")
   end
@@ -56,6 +66,15 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
+  it 'takes no upload when the rubric has no upload question' do
+    upload_item.update!(item_type: 'Text area')
+    upload('a.txt')
+    expect(response).to have_http_status(:forbidden)
+
+    get "/responses/form?map_id=#{map.id}", headers: headers
+    expect(JSON.parse(response.body)['accepts_files']).to be false
+  end
+
   it 'locks the files once the review is submitted' do
     Response.create!(map_id: map.id, is_submitted: true)
     upload('late.txt')
@@ -68,6 +87,29 @@ RSpec.describe 'Review file attachments', type: :request do
     get "/responses/files?map_id=#{map.id}",
         headers: { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: other.id })}" }
     expect(response).to have_http_status(:forbidden)
+  end
+
+  it 'does not let one map id authorize access to another' do
+    other = User.create!(username: 'rf_victim', password_digest: 'password', name: 'Victim',
+                         email: 'rf_victim@example.com', role_id: student.role_id)
+    member = AssignmentParticipant.create!(user_id: other.id, parent_id: assignment.id, handle: other.username)
+    victim_map = ReviewResponseMap.create!(reviewer_id: member.id, reviewee_id: team.id,
+                                           reviewed_object_id: assignment.id)
+
+    ['/responses/form', '/responses/files'].each do |url|
+      get "#{url}?response_map_id=#{map.id}&map_id=#{victim_map.id}", headers: headers
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  it 'lets a member of a reviewing team use the files' do
+    reviewers = AssignmentTeam.create!(name: 'Reviewing Team', parent_id: assignment.id)
+    TeamsParticipant.create!(team_id: reviewers.id, participant_id: participant.id, user_id: participant.user_id)
+    team_map = ReviewResponseMap.create!(reviewer_id: reviewers.id, reviewee_id: team.id,
+                                         reviewed_object_id: assignment.id, reviewing_is_done_by_teams: true)
+
+    get "/responses/files?map_id=#{team_map.id}", headers: headers
+    expect(response).to have_http_status(:ok)
   end
 
   it 'lets an author read the files only once the review is submitted, and never change them' do

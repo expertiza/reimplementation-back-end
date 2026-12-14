@@ -29,13 +29,7 @@ class ReviewResponseMap < ResponseMap
 
   # This round's rubric, else the all-rounds one, else the last round that has one.
   def current_questionnaire(round = nil)
-    round ||= current_round
-    aqs = assignment.assignment_questionnaires.order(:id)
-                    .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
-    aq = aqs.find { |a| round.positive? && a.used_in_round == round } ||
-         aqs.find { |a| a.used_in_round.nil? } ||
-         aqs.select(&:used_in_round).max_by(&:used_in_round)
-    aq&.questionnaire
+    pick_rubric_link(review_rubric_links, round || current_round)&.questionnaire
   end
 
   scope :for_assignment, ->(assignment_id) { where(reviewed_object_id: assignment_id) }
@@ -71,5 +65,17 @@ class ReviewResponseMap < ResponseMap
 
     ReviewGrade.find_or_create_by!(participant_id: reviewer_id)
                .update!(grade_for_reviewer: grade, comment_for_reviewer: comment)
+  end
+
+  private
+
+  def review_rubric_links
+    assignment.assignment_questionnaires.order(:id)
+              .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
+  end
+
+  def pick_rubric_link(links, round)
+    by_round = links.reverse.index_by(&:used_in_round) # reversed so the earliest link wins
+    (round.positive? && by_round[round]) || by_round[nil] || by_round[by_round.keys.compact.max]
   end
 end

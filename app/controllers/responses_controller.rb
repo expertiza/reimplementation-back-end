@@ -16,7 +16,9 @@ class ResponsesController < ApplicationController
         parent_admin_for_response?(resp)
     when 'create', 'form', 'files', 'upload_file', 'download_file', 'delete_file'
       # Quiz/survey maps have no assignment column, so go through the reviewer's assignment.
-      map = ResponseMap.find_by(id: params[:response_map_id] || params[:map_id])
+      # Must be the same id the action loads; only create also accepts response_map_id.
+      id = action_name == 'create' ? params[:response_map_id] || params[:map_id] : params[:map_id]
+      map = ResponseMap.find_by(id: id)
       return false unless map
 
       assignment = map.reviewer_assignment
@@ -78,13 +80,11 @@ class ResponsesController < ApplicationController
     else
       current = map.current_response
     end
-    # A saved review is shown with the rubric it was answered on.
-    rubric = current&.scores&.first&.item&.questionnaire ||
-             map.current_questionnaire(params[:response_id] && current.round)
+    rubric = rubric_for(map, current, params[:response_id] && current.round)
     render json: {
       map_id: map.id,
       label: map.response_map_label,
-      accepts_files: map.is_a?(ReviewResponseMap),
+      accepts_files: map.is_a?(ReviewResponseMap) && takes_files?(rubric),
       assignment_id: assignment&.id,
       assignment_name: assignment&.name,
       reviewee_name: reviewee.try(:name),
@@ -241,6 +241,16 @@ class ResponsesController < ApplicationController
     user_logged_in? && current_user_is_a?('Administrator') && instructor && current_user_ancestor_of?(instructor)
   end
 
+  # A saved review is shown with the rubric it was answered on.
+  def rubric_for(map, response, round = nil)
+    response&.scores&.first&.item&.questionnaire || map.current_questionnaire(round)
+  end
+
+  # As in legacy, files can be attached only when the rubric has an upload question.
+  def takes_files?(rubric)
+    rubric.present? && rubric.items.any?(&:upload_file?)
+  end
+
   # Authors may read a review's attachments once that review has been submitted.
   def author_of_reviewed_work?(map)
     team = map.reviewee
@@ -277,6 +287,8 @@ class ResponsesController < ApplicationController
     # Response maps point to Participant records, but authorization is based on
     # the logged-in User. Compare through `reviewer.user_id` rather than the
     # participant's own id so the actual reviewer can edit/submit their draft.
+    return reviewer.participants.exists?(user_id: current_user.id) if reviewer.is_a?(AssignmentTeam)
+
     reviewer&.user_id == current_user.id
   end
 end

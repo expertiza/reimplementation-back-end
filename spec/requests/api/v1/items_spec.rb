@@ -556,7 +556,7 @@ RSpec.describe 'items', type: :request do
       response(200, 'successful') do
         run_test! do
           parsed_response = JSON.parse(response.body)
-          expect(parsed_response.size).to eq(7)
+          expect(parsed_response.size).to eq(8)
           expect(parsed_response).to include('Multiple choice')
         end
       end

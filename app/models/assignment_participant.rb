@@ -96,9 +96,9 @@ class AssignmentParticipant < Participant
       # Every review the participant has begun, submitted or not (as in legacy)
       Response.where(map_id: map.id).order(updated_at: :desc).each do |response|
         timeline << {
-          'id'    => response.id,
+          'id' => response.id,
           'map_id' => map.id,
-          'name'  => "Round #{response.round} peer review",
+          'name' => "Round #{response.round} peer review",
           # The draft still being written opens for editing; anything else opens read-only
           'editable' => !response.is_submitted && response.id == map.current_response&.id,
           'date'  => response.updated_at.iso8601,
@@ -113,7 +113,7 @@ class AssignmentParticipant < Participant
       next if response.nil?
 
       timeline << {
-        'id'    => response.id,
+        'id' => response.id,
         'map_id' => map.id,
         'name'  => 'Author feedback',
         'date'  => response.updated_at.iso8601,

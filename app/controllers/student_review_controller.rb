@@ -47,7 +47,7 @@ class StudentReviewController < ApplicationController
 
     reviewee        = mapping.reviewee
     latest_response = mapping.responses.includes(:scores).max_by(&:id)
-    topic           = reviewee.is_a?(AssignmentTeam) ? SignedUpTeam.find_by(team_id: reviewee.id)&.project_topic : nil
+    topic           = topic_of(reviewee) if reviewee.is_a?(AssignmentTeam)
 
     render json: {
       assignment_id: @assignment.id,
@@ -109,9 +109,13 @@ class StudentReviewController < ApplicationController
     @assignment.is_review_done_by_teams ? participant.team&.id || participant.id : participant.id
   end
 
+  def topic_of(team)
+    SignedUpTeam.find_by(team_id: team&.id)&.project_topic
+  end
+
   # Serializes a ReviewResponseMap into the shape returned by the list endpoint.
   def serialize_mapping(map)
-    topic = SignedUpTeam.find_by(team_id: map.reviewee&.id)&.project_topic
+    topic = topic_of(map.reviewee)
 
     {
       mapping_id: map.id,

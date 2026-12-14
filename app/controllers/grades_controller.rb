@@ -306,7 +306,11 @@ class GradesController < ApplicationController
   def submitted_map_ids_by_round(rounds, maps)
     rounds.keys.sort.map do |key|
       round = key.to_s.split('-').last.to_i
-      maps.select { |map| map.responses.any? { |r| r.round == round && r.is_submitted } }.map(&:id)
+      # Same order as the columns, which accumulate_round_scores sorts by reviewer name.
+      maps.each_with_index
+          .select { |map, _| map.responses.any? { |r| r.round == round && r.is_submitted } }
+          .sort_by { |map, index| heatgrid_reviewer_name(map.reviewer, index).to_s.downcase }
+          .map { |map, _| map.id }
     end
   end
 
@@ -470,14 +474,14 @@ class GradesController < ApplicationController
     round_scores
   end
 
+  def heatgrid_reviewer_name(reviewer, index)
+    current_user_has_all_heatgrid_data_privileges?(@assignment) ? reviewer&.fullname : "Participant #{index + 1}"
+  end
+
   def get_answer(score, index, response = nil)
     response ||= score.response
 
-    reviewer_name = if current_user_has_all_heatgrid_data_privileges?(@assignment)
-                     response&.reviewer&.fullname
-                   else
-                     "Participant #{index + 1}"
-                   end
+    reviewer_name = heatgrid_reviewer_name(response&.reviewer, index)
 
     reviewee_name = response&.reviewee&.fullname
 

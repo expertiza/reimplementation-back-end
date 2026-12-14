@@ -20,13 +20,8 @@ module ReviewFiles
   # POST /responses/files?map_id=:id (multipart: uploaded_file)
   def upload_file
     uploaded = params[:uploaded_file]
-    return file_error('No file provided.', :bad_request) unless uploaded.respond_to?(:original_filename)
-
-    limit = SubmittedContentController::MAX_FILE_SIZE_MB
-    return file_error("File size must be smaller than #{limit}MB.", :bad_request) unless check_content_size(uploaded, limit)
-    unless valid_file_extension?(uploaded.original_filename)
-      return file_error("File extension not allowed. Supported extensions: #{ALLOWED_EXTENSIONS.join(', ')}.", :bad_request)
-    end
+    error = upload_error(uploaded)
+    return file_error(error, :bad_request) if error
 
     name = FileHelper.clean_filename(uploaded.original_filename.tr('\\', '/'))
     FileUtils.mkdir_p(@review_dir)
@@ -58,17 +53,36 @@ module ReviewFiles
 
   private
 
+  def upload_error(uploaded)
+    return 'No file provided.' unless uploaded.respond_to?(:original_filename)
+
+    limit = SubmittedContentController::MAX_FILE_SIZE_MB
+    return "File size must be smaller than #{limit}MB." unless check_content_size(uploaded, limit)
+    return if valid_file_extension?(uploaded.original_filename)
+
+    "File extension not allowed. Supported extensions: #{ALLOWED_EXTENSIONS.join(', ')}."
+  end
+
   def set_review_files_dir
     map = ReviewResponseMap.find_by(id: params[:map_id])
     team = map&.reviewee
     return file_error('This response does not take files.', :not_found) unless team.is_a?(AssignmentTeam)
 
-    if (request.post? || request.delete?) && map.current_response&.is_submitted
-      return file_error('The review has been submitted; its files are locked.', :forbidden)
-    end
+    refusal = change_refusal(map)
+    return file_error(refusal, :forbidden) if refusal
 
     team.set_team_directory_num
     @review_dir = "#{team.path}_review/#{map.id}"
+  end
+
+  # Why this request may not add or delete files, or nil.
+  def change_refusal(map)
+    return if request.get?
+
+    current = map.current_response
+    return 'The review has been submitted; its files are locked.' if current&.is_submitted
+
+    'This review form does not ask for files.' if request.post? && !takes_files?(rubric_for(map, current))
   end
 
   # basename keeps the name inside the review's own folder.
