@@ -24,7 +24,14 @@ class Assignment < ApplicationRecord
   validates :name, presence: true
 
   # Virtual attributes not backed by a DB column
-  attr_accessor :title, :description, :creator
+  attr_accessor :title, :description, :creator, :copy_roster
+
+  # The checkbox applies only during creation. Rails runs after_create inside the
+  # save transaction, so a failed participant copy also rolls back the assignment.
+  validate on: :create, if: :copy_roster do
+    errors.add(:base, 'The assignment must belong to a course to import its participants') unless course
+  end
+  after_create :copy_course_participants, if: :copy_roster
 
   # For a request from a creator, use the course instructor or the creator for a standalone assignment.
   before_validation on: :create, if: :creator do
@@ -149,25 +156,8 @@ class Assignment < ApplicationRecord
     participant
   end
 
-  # Create an assignment and enroll its course participants in one transaction.
-  def self.create_with_roster(attributes)
-    assignment = new(attributes)
-    unless assignment.course
-      assignment.errors.add(:base, 'The assignment must belong to a course to import its participants')
-      return assignment
-    end
-
-    transaction do
-      assignment.enroll_course_participants if assignment.save
-    end
-    assignment
-  end
-
-  # Enrolls the assignment's course participants (existing enrollments are left alone).
-  def enroll_course_participants
-    return if course_id.blank?
-
-    CourseParticipant.where(parent_id: course_id).includes(:user).find_each do |course_participant|
+  def copy_course_participants
+    course.participants.includes(:user).find_each do |course_participant|
       AssignmentParticipant.find_or_add_participant(parent_id: id, user: course_participant.user) if course_participant.user
     end
   end

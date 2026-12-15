@@ -108,8 +108,8 @@ class Team < ApplicationRecord
   # Removes a participant from this team.
   # - Delete the TeamsParticipant join record
   # - if the participant sent any invitations while being on the team, they all need to be retracted
-  # - If the team has no remaining members, destroy the team itself
-  def remove_member(participant)
+  # - Keep an empty team only while a CSV import replaces all its members.
+  def remove_member(participant, destroy_if_empty: true)
     # retract all the invitations the participant sent (if any) while being on the this team
     participant.retract_sent_invitations
 
@@ -117,14 +117,11 @@ class Team < ApplicationRecord
     tp = TeamsParticipant.find_by(team_id: id, participant_id: participant.id)
     tp&.destroy
     
-    # Update the participant's team_id column - will remove the team reference inside participants table later. keeping it for now
-    # this will remove the reference only if the participant's current team is the same team removing the participant
-    if participant.team_id==id
-      participant.update!(team_id: nil)
-    end
+    # Read the legacy column directly. AssignmentParticipant#team_id follows
+    # the membership we just removed and can now point to a different team.
+    participant.update!(team_id: nil) if participant[:team_id] == id
 
-    # If no participants remain after removal, delete the team
-    destroy if participants.empty?
+    destroy if destroy_if_empty && participants.empty?
   end
 
   # Determines whether a given participant is eligible to join the team.

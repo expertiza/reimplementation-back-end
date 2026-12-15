@@ -26,9 +26,19 @@ module UserImportExport
     # user's password or role, so an import never touches existing accounts.
     def import_duplicate_actions = [DataTransfer::SKIP]
 
-    # Export the caller and users created by anyone in their hierarchy, ordered by ID.
+    # Follow parent_id in the database so the export doesn't build a separate
+    # list of all account IDs in Ruby. UNION visits each account only once.
     def records_for_export(user:, **)
-      where(id: user.account_hierarchy_ids).includes(:role, :institution).order(:id)
+      where(<<~SQL, user.id).includes(:role, :institution).order(:id)
+        users.id IN (
+          WITH RECURSIVE accounts AS (
+            SELECT id FROM users WHERE id = ?
+            UNION
+            SELECT users.id FROM users JOIN accounts ON users.parent_id = accounts.id
+          )
+          SELECT id FROM accounts
+        )
+      SQL
     end
 
     def create_from_import(row, user:, **)

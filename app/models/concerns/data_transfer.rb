@@ -5,7 +5,8 @@ require 'csv'
 # Coordinates CSV imports and exports for Expertiza models.
 # On import, it matches CSV columns to model fields and passes each row to the
 # model's create_from_import method. The model decides what to create, update,
-# or skip. DataTransfer manages the transaction and reports errors by source line.
+# or skip. The whole file is saved only if every row succeeds. A preview or
+# any row error rolls back all changes. Errors identify the line in the CSV.
 # On export, it asks the model for records the caller may access and formats the
 # selected fields as CSV text.
 module DataTransfer
@@ -101,7 +102,7 @@ module DataTransfer
   class NotAllowed < StandardError; end
 
   # Ids of the instructors whose records +user+ may see or act for; nil means everyone.
-  # Used to filter courses and questionnaires by owner.
+  # Used to filter courses by owner.
   def self.visible_owner_ids(user)
     return nil if user.super_admin?
 
@@ -113,6 +114,13 @@ module DataTransfer
   # "User Name " / "user-name" / "USERNAME" -> "user_name" / "user_name" / "username"
   def self.normalize_header(header)
     header.to_s.strip.downcase.gsub(/[\s-]+/, '_')
+  end
+
+  # The dialog and the CSV reader must accept the same headers, including aliases.
+  def self.header_lookup(fields)
+    fields.each_with_object({}) do |field, lookup|
+      field.header_names.each { |header| lookup[header] ||= field.key }
+    end
   end
 
   # Raised by an adapter for a problem with a single CSV row.
@@ -164,6 +172,8 @@ module DataTransfer
     end
   end
 
+  # Parse a base-10 integer and turn Ruby's ArgumentError into a row error
+  # so the import report identifies both the CSV line and the invalid column.
   def self.to_integer(raw, column)
     Integer(raw.to_s.strip, 10)
   rescue ArgumentError
@@ -238,14 +248,8 @@ module DataTransfer
       @use_headers ? map_header_row(header&.last || []) : map_ordered_fields
     end
 
-    # "Username", "user name" and aliases all find the same field.
-    def field_lookup
-      @field_lookup ||= @fields.each_with_object({}) do |f, lookup|
-        f.header_names.each { |h| lookup[h] ||= f.key }
-      end
-    end
-
     def map_header_row(headers)
+      field_lookup = DataTransfer.header_lookup(@fields)
       mapping = {}
       ignored = []
       headers.each_with_index do |header, i|
@@ -336,6 +340,7 @@ module DataTransfer
     # duplicate actions, and whether a roster may create missing accounts.
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
+        header_lookup: DataTransfer.header_lookup(entity.import_fields),
         available_actions_on_dup: entity.import_duplicate_actions,
         supports_user_creation: entity.supports_user_creation?
       )
@@ -375,11 +380,11 @@ module DataTransfer
 
     # Selected columns retain their requested order. By default include all declared export
     # fields, including required, optional and related-record columns.
-    def export(columns: nil)
+    def export(columns: nil, **options)
       keys = export_columns(columns)
       CSV.generate do |csv|
         csv << keys
-        records = @entity.records_for_export(destination: @destination, user: @user)
+        records = @entity.records_for_export(destination: @destination, user: @user, **options)
         each_record(records) do |record|
           record.export_rows(columns: keys).each { |cells| csv << cells.map { |c| sanitize(c) } }
         end
@@ -446,7 +451,8 @@ module DataTransfer
                  errors: errors, ignored_columns: ignored)
     end
 
-    # Resolve field keys in the requested order, defaulting to all fields and rejecting unknown keys.
+    # Export the selected fields in order and reject unknown keys. With no selection,
+    # export all fields the model offers, including optional and related-record fields.
     def export_columns(columns)
       available = @entity.export_fields.map(&:key)
       keys = columns.presence ? Array(columns).map(&:to_s) : available

@@ -210,7 +210,8 @@ create_missing_users: true)
 
   describe 'metadata' do
     it 'groups fields for the frontend modals' do
-      expect(DataTransfer::ImporterExporter.import_metadata(AssignmentParticipant)).to eq(
+      expect(DataTransfer::ImporterExporter.import_metadata(AssignmentParticipant)).to include(
+        header_lookup: a_hash_including('user_name' => 'username', 'login' => 'username'),
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
         external_fields: %w[name email role parent email_on_review email_on_submission institution],

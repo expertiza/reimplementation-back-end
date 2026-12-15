@@ -1,10 +1,7 @@
 # frozen_string_literal: true
 
-# CSV import/export for questionnaires, one row per item. Rows that share a questionnaire
-# name are grouped into one questionnaire; the questionnaire columns of the group's first row
-# are used. A row without item text creates just the questionnaire. A questionnaire
-# belongs to an instructor rather than to a course or assignment, so the importing user
-# becomes its owner. A questionnaire that already exists is skipped together with its rows.
+# Each CSV row describes one item. Rows with the same questionnaire name
+# belong to one questionnaire owned by the importing user.
 module QuestionnaireImportExport
   extend ActiveSupport::Concern
   include DataTransfer
@@ -21,15 +18,24 @@ module QuestionnaireImportExport
       ]
     end
 
-    # Select questionnaires owned by instructors visible to the caller, in ID order.
-    # Preload items because each item contributes a separate CSV row.
-    def records_for_export(user:, **)
-      owners = DataTransfer.visible_owner_ids(user)
-      (owners ? where(instructor_id: owners) : all).includes(:items).order(:id)
+    # Include the caller's questionnaires and, for an authorized course, its instructor's.
+    # The caller can also choose to include public questionnaires from other instructors.
+    def records_for_export(user:, course_id: nil, include_public: false, **)
+      owners = [user.id]
+      if course_id.present?
+        course = Course.find_by(id: course_id)
+        raise DataTransfer::NotAllowed unless course && user.can_transfer?(course)
+
+        owners << course.instructor_id
+      end
+      visible = where(instructor_id: owners)
+      visible = visible.or(where(private: false)) if include_public
+      # Fetch the items together so writing each questionnaire's rows needs no extra query.
+      visible.includes(:items).order(:id)
     end
 
-    # The first row for each name supplies the questionnaire attributes. Subsequent
-    # rows in the same file contribute items to that questionnaire.
+    # A file may contain several questionnaires. The first time a questionnaire
+    # name appears, read its settings. Later rows with that name supply only items.
     def create_from_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
       item = Item.import_attributes(row)
@@ -40,9 +46,9 @@ module QuestionnaireImportExport
 
       questionnaire ||= build_questionnaire(row, name, user)
       result = save_imported_record!(questionnaire, questionnaire_attributes(row), dup_action)
-      item_result = save_item(questionnaire, item, dup_action, fallback: result)
+      item_result = save_item(questionnaire, item, dup_action)
       state[name] = questionnaire
-      result == :created ? :created : item_result
+      result == :skipped ? item_result : result
     end
 
     private
@@ -58,15 +64,13 @@ module QuestionnaireImportExport
                            min_item_score: 0, max_item_score: 5)
     end
 
-    # A new questionnaire can contain multiple items at the same position.
-    # Only update mode uses the sequence to find an existing item.
-    def save_item(questionnaire, attributes, dup_action, fallback: :skipped)
-      return fallback unless attributes
-
-      attributes = attributes.reverse_merge(break_before: false)
+    # Skip ignores existing questionnaires. For a new one it keeps every item,
+    # even if two have the same sequence number. Update matches items by sequence
+    # number and adds an item when the number is missing or has no match.
+    def save_item(questionnaire, attributes, dup_action)
       return Item.save_csv_item!(questionnaire, attributes, dup_action) if dup_action == DataTransfer::UPDATE
 
-      questionnaire.items.create!(attributes)
+      questionnaire.items.create!(attributes.reverse_merge(break_before: false))
       :created
     end
 
@@ -80,12 +84,10 @@ module QuestionnaireImportExport
     end
   end
 
-  # One CSV row per item (a questionnaire without items gives one row).
+  # The items association orders rows by sequence number and ID. Empty questionnaires emit no rows.
   def export_rows(columns:)
-    sorted = items.sort_by { |i| [i.seq.to_i, i.id] }
-    # [nil] gives one row with empty item columns when there are no items
-    (sorted.presence || [nil]).map do |item|
-      columns.map { |key| ITEM_COLUMNS.include?(key) ? item&.public_send(key) : public_send(key) }
+    items.map do |item|
+      columns.map { |key| ITEM_COLUMNS.include?(key) ? item.public_send(key) : public_send(key) }
     end
   end
 end

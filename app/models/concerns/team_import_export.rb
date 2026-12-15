@@ -7,6 +7,8 @@ module TeamImportExport
   include DataTransfer
 
   MEMBER_SEPARATOR = /\s*;\s*/
+  REPLACE = 'ReplaceTeamMembersAction'
+  RENAME = 'ChangeOffendingFieldAction'
 
   class_methods do
     # Each team subclass identifies where its teams belong. AssignmentTeam uses the assignment
@@ -26,23 +28,57 @@ module TeamImportExport
       where(parent_id: destination.id).includes(participants: :user).order(:id)
     end
 
-    # Resolve roster members first. Updating a team adds only members who are missing.
+    def import_duplicate_actions = [DataTransfer::SKIP, DataTransfer::UPDATE, REPLACE, RENAME]
+
+    # For a matching name in this course or assignment, Skip leaves the team alone
+    # and Update adds members. Replace keeps the team but uses only the listed
+    # participants. Rename creates another team with the next available suffix.
     def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
-      members = roster_members(destination, row['members'])
-      team = find_or_initialize_by(parent_id: destination.id, name: name)
-      created = team.new_record?
-      return :skipped unless created || dup_action == DataTransfer::UPDATE
+      team = team_for_import(destination, name, dup_action)
+      return :skipped if team.persisted? && dup_action == DataTransfer::SKIP
 
+      members = roster_members(destination, row['members'])
+      created = team.new_record?
       team.save! if created
-      added = members.count { |member| add_imported_member(team, member) }
+      changed = update_members(team, members, replace: !created && dup_action == REPLACE)
       return :created if created
 
-      added.positive? ? :updated : :skipped
+      changed ? :updated : :skipped
     end
 
     private
 
+    # Look up names within this team type and parent, including teams created earlier in the file.
+    def team_for_import(destination, name, action)
+      teams = where(parent_id: destination.id).lock
+      team = teams.find_or_initialize_by(name: name)
+      suffix = 2
+      while action == RENAME && team.persisted?
+        team = teams.find_or_initialize_by(name: "#{name} (#{suffix})")
+        suffix += 1
+      end
+      team
+    end
+
+    # Return whether membership changed, including replacements that only remove members.
+    def update_members(team, members, replace:)
+      removed = remove_unlisted_members(team, members) if replace
+      added = members.count { |member| add_imported_member(team, member) }
+      added.positive? || removed
+    end
+
+    # Remove members first to free capacity. Keep the team and its submissions
+    # even if every member is changing. The row transaction protects against failed additions.
+    def remove_unlisted_members(team, members)
+      raise DataTransfer::RowError.new('Replace requires at least one member', field: 'members') if members.empty?
+
+      removed = team.participants.to_a - members
+      removed.each { |member| team.remove_member(member, destroy_if_empty: false) }
+      removed.any?
+    end
+
+    # Return the participant records for the semicolon-separated usernames in the members column.
     def roster_members(destination, names)
       names.to_s.split(MEMBER_SEPARATOR).reject(&:empty?).map do |username|
         find_participant_by_username(destination, username)

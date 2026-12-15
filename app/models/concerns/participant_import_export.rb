@@ -34,7 +34,7 @@ module ParticipantImportExport
     # Add the user to the roster. For an existing participant, apply changes only in update mode.
     def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
       attributes = DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
-      user = account_for_roster(row, destination, create_missing_users)
+      user = find_or_create_user_for_row(row, destination, create_missing_users)
       participant, created = find_or_add_participant(parent_id: destination.id, user: user)
       return :skipped unless created || dup_action == DataTransfer::UPDATE
 
@@ -44,7 +44,9 @@ module ParticipantImportExport
 
     private
 
-    def account_for_roster(row, destination, create_missing)
+    # Reuse an existing account by username. For an unknown username, create a
+    # student account only if "Create missing users" was selected, otherwise report a row error.
+    def find_or_create_user_for_row(row, destination, create_missing)
       username = required_value(row, 'username')
       account = User.find_by(username: username)
       return account if account

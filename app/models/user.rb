@@ -91,13 +91,17 @@ class User < ApplicationRecord
     false
   end
 
+  # Follow just this account's creators. Stop if a parent repeats in older data.
   def recursively_parent_of(user)
-    p = user.parent
-    return false if p.nil?
-    return true if p == self
-    return false if p.role.super_admin?
+    seen = Set.new
+    creator = user&.parent
+    while creator && seen.add?(creator.id)
+      return true if creator.id == id
+      return false if creator.super_administrator?
 
-    recursively_parent_of(p)
+      creator = creator.parent
+    end
+    false
   end
 
   def teaching_assistant_for?(student)
@@ -181,17 +185,6 @@ class User < ApplicationRecord
 
   def self_and_descendant_ids
     User.where(parent_id: id).pluck(:id) + [id]
-  end
-
-  # Returns this user's ID and the IDs of accounts they created directly or indirectly.
-  def account_hierarchy_ids
-    visited = Set[id]
-    parents = [id]
-    until parents.empty?
-      parents = User.where(parent_id: parents).pluck(:id).reject { |child| visited.include?(child) }
-      visited.merge(parents)
-    end
-    visited.to_a
   end
 
   private

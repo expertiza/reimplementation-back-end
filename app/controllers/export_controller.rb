@@ -10,11 +10,13 @@ class ExportController < ImportExportController
 
   # POST /export/:class
   #   ordered_fields: JSON array of the selected columns, in output order
-  #   plus assignment_id / course_id for roster classes
+  #   plus assignment_id / course_id for roster classes. Questionnaire exports
+  #   optionally accept a course_id and an include_public checkbox.
   def export
     transfer = DataTransfer::ImporterExporter.for(params[:class], params: params, user: current_user,
                                                                   action: :export)
-    csv = transfer.export(columns: parse_ordered_fields)
+    csv = transfer.export(columns: parse_ordered_fields, course_id: params[:course_id],
+                          include_public: bool_param(:include_public, default: false))
     render json: { message: 'Export generated successfully.', file: csv }, status: :ok
   rescue ArgumentError => e
     render json: { error: e.message, message: e.message }, status: :unprocessable_entity

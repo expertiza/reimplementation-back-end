@@ -51,12 +51,8 @@ class AssignmentsController < ApplicationController
 
   # POST /assignments
   def create
-    attributes = assignment_params.merge(creator: current_user)
-    assignment = if import_course_participants?
-                   Assignment.create_with_roster(attributes)
-                 else
-                   Assignment.create(attributes)
-                 end
+    copy_roster = ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
+    assignment = Assignment.create(assignment_params.merge(creator: current_user, copy_roster: copy_roster))
     if assignment.persisted?
       render json: assignment, status: :created
     else
@@ -317,11 +313,6 @@ class AssignmentsController < ApplicationController
   end
 
   private
-
-  # True when the request asks to enroll the course's participants in the new assignment.
-  def import_course_participants?
-    ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
-  end
 
   # Only allow a list of trusted parameters through.
   def assignment_params

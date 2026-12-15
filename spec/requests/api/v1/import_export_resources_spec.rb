@@ -198,6 +198,17 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(questionnaire.items).to be_empty
     end
 
+    it 'checks the chain of account creators for an administrator importing items' do
+      manager = create(:user, role: roles[:admin], parent: admin)
+      owner.update!(parent: manager)
+      import('Item', rows, questionnaire_id: questionnaire.id, user: admin)
+      expect(response).to have_http_status(:ok), response.body
+
+      unrelated = create(:user, role: roles[:admin])
+      import('Item', rows, questionnaire_id: questionnaire.id, user: unrelated)
+      expect(response).to have_http_status(:forbidden)
+    end
+
     it 'rolls back the file when a later item has an invalid type' do
       import('Item', "#{rows}4,Second question,Unknown,false\n", questionnaire_id: questionnaire.id)
       expect(json['errors'].first).to include('row' => 3, 'field' => 'item_type')
@@ -209,24 +220,33 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     let(:rows) do
       "name,type,min_item_score,max_item_score,Item Number,Item Text,item_type,weight,break_before\n" \
         "Rubric,Review,0,5,1,Is it clear?,Criterion,2,false\n" \
-        "Rubric,,,,2,Comments,Text area,,true\n" \
-        "Empty,Review,,,,,,,\n"
+        "Rubric,,,,2,Comments,Text area,,true\n"
     end
 
-    it 'imports one questionnaire per name with a question per row, owned by the importer' do
-      import('Questionnaire', rows)
+    it 'reads settings from the first row of each questionnaire and adds one item per row' do
+      import('Questionnaire', "#{rows}Feedback,Review,1,7,1,Why?,Text area,,false\n")
       expect(response).to have_http_status(:ok), response.body
       rubric = Questionnaire.find_by(name: 'Rubric')
       expect(rubric).to have_attributes(questionnaire_type: 'ReviewQuestionnaire', instructor_id: owner.id)
       expect(rubric.items.order(:seq).map(&:txt)).to eq(['Is it clear?', 'Comments'])
-      expect(Questionnaire.find_by(name: 'Empty').items).to be_empty
+      expect(Questionnaire.find_by!(name: 'Feedback')).to have_attributes(min_item_score: 1, max_item_score: 7)
     end
 
-    it 'exports one row per question and can be imported again by someone else' do
+    it 'requires item columns and rolls back the file if an item is blank' do
+      import('Questionnaire', "name,type\nEmpty,Review\n")
+      expect(json.fetch('errors').pluck('field')).to match_array(%w[txt item_type])
+      import('Questionnaire', "#{rows}Empty,Review,,,,,,,\n")
+      expect(json.fetch('errors').first).to include('row' => 4, 'field' => 'txt')
+      expect(Questionnaire.where(name: %w[Rubric Empty])).to be_empty
+    end
+
+    it 'exports one row per item and can be imported again by someone else' do
       import('Questionnaire', rows)
+      Questionnaire.create!(name: 'Empty', instructor_id: owner.id, questionnaire_type: 'ReviewQuestionnaire',
+                            min_item_score: 0, max_item_score: 5)
       table = export('Questionnaire')
       expect(table.select { |r| r['name'] == 'Rubric' }.map { |r| r['txt'] }).to eq(['Is it clear?', 'Comments'])
-      expect(table.find { |r| r['name'] == 'Empty' }['txt']).to be_nil
+      expect(table.map { |r| r['name'] }).not_to include('Empty')
 
       post '/import/Questionnaire', params: { csv_file: csv(CSV.generate do |c|
         c << table.headers
@@ -242,24 +262,41 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     it 'skips a questionnaire that already exists together with its rows' do
       import('Questionnaire', rows)
       import('Questionnaire', rows)
-      expect(json).to include('created' => 0, 'skipped' => 3)
+      expect(json).to include('created' => 0, 'skipped' => 2)
       expect(Questionnaire.find_by(name: 'Rubric').items.count).to eq(2)
     end
 
-    it 'rejects an unknown questionnaire or question type and saves nothing' do
-      import('Questionnaire', "name,type\nBad,Nonsense\n")
+    it 'rejects an unknown questionnaire or item type and saves nothing' do
+      import('Questionnaire', "name,type,txt,item_type\nBad,Nonsense,Hi,Criterion\n")
       expect(json['message']).to include('must be one of')
       import('Questionnaire', "name,type,txt,item_type\nQ,Review,Hi,Banana\n")
       expect(json['errors'].first).to include('field' => 'item_type')
       expect(Questionnaire.find_by(name: 'Q')).to be_nil
     end
 
-    it 'exports only what the user may see' do
-      Questionnaire.create!(name: 'Mine', instructor_id: owner.id, questionnaire_type: 'ReviewQuestionnaire',
-                            min_item_score: 0, max_item_score: 5)
-      Questionnaire.create!(name: 'Theirs', instructor_id: other.id, questionnaire_type: 'ReviewQuestionnaire',
-                            min_item_score: 0, max_item_score: 5)
-      expect(export('Questionnaire').map { |r| r['name'] }).to eq(['Mine'])
+    it 'keeps both items when a new questionnaire repeats a sequence number with Skip selected' do
+      get '/import/Questionnaire', headers: headers_for(owner)
+      expect(json.fetch('header_lookup')).to include('question' => 'txt', 'item_text' => 'txt',
+                                                     'type' => 'questionnaire_type')
+      import('Questionnaire', "name,type,seq,question,item_type\nRub,Review,1,One,Criterion\nRub,,1,Two,Criterion\n")
+      expect(Questionnaire.find_by!(name: 'Rub').items.pluck(:txt)).to eq(%w[One Two])
+    end
+
+    it 'includes public questionnaires from other instructors only on request' do
+      import('Questionnaire', "name,type,txt,item_type,private\nMine,Review,One,Criterion,true\n")
+      import('Questionnaire', "name,type,txt,item_type,private\nShared,Review,Two,Criterion,false\n" \
+                              "Hidden,Review,Three,Criterion,true\n", user: other)
+      expect(export('Questionnaire')['name']).to eq(['Mine'])
+      expect(export('Questionnaire', include_public: true)['name']).to match_array(%w[Mine Shared])
+    end
+
+    it 'includes private questionnaires from the course instructor only for an authorized course' do
+      course = create(:course, instructor: owner, institution: institution)
+      import('Questionnaire', "name,type,txt,item_type,private\nMine,Review,One,Criterion,true\n")
+      expect(export('Questionnaire', user: admin)['name']).to be_empty
+      expect(export('Questionnaire', user: admin, course_id: course.id)['name']).to eq(['Mine'])
+      post '/export/Questionnaire', params: { course_id: course.id }, headers: headers_for(other)
+      expect(response).to have_http_status(:forbidden)
     end
   end
 
@@ -312,6 +349,57 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     end
   end
 
+  describe 'duplicate teams' do
+    let(:assignment) { create(:assignment, instructor: owner, max_team_size: 1) }
+    let(:team) { assignment.teams.find_by!(name: 'Alpha') }
+
+    before do
+      [student, ta, other].each { |user| assignment.add_participant(user) }
+      import('Team', "name,members\nAlpha,#{student.username}\n", assignment_id: assignment.id)
+    end
+
+    it 'offers the same four options for course and assignment teams, with Skip first' do
+      %w[Team CourseTeam].each do |type|
+        get "/import/#{type}", headers: headers_for(owner)
+        expect(json.fetch('available_actions_on_dup')).to eq(
+          %w[SkipRecordAction UpdateExistingRecordAction ReplaceTeamMembersAction ChangeOffendingFieldAction]
+        )
+      end
+      import('Team', "name,members\nAlpha,#{ta.username}\n", assignment_id: assignment.id)
+      expect(json).to include('skipped' => 1)
+      expect(team.participants.pluck(:user_id)).to eq([student.id])
+    end
+
+    it 'replaces every member of a full team without deleting the team' do
+      original_id = team.id
+      original_member = team.participants.sole
+      original_member.update!(team_id: original_id)
+      import('Team', "name,members\nAlpha,#{ta.username}\n", assignment_id: assignment.id,
+                                                             dup_action: 'ReplaceTeamMembersAction')
+      expect(json).to include('updated' => 1)
+      expect(AssignmentTeam.find(original_id).participants.pluck(:user_id)).to eq([ta.id])
+      expect(original_member.reload[:team_id]).to be_nil
+    end
+
+    it 'preserves the existing members if the replacement is empty or exceeds capacity' do
+      ['', "#{ta.username};#{other.username}"].each do |members|
+        import('Team', "name,members\nAlpha,#{members}\n", assignment_id: assignment.id,
+                                                           dup_action: 'ReplaceTeamMembersAction')
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(json.fetch('errors').first).to include('row' => 2, 'field' => 'members')
+        expect(team.reload.participants.pluck(:user_id)).to eq([student.id])
+      end
+    end
+
+    it 'renames each duplicate using the next available name in the assignment' do
+      import('Team', "name,members\nAlpha,#{ta.username}\nAlpha,#{other.username}\n",
+             assignment_id: assignment.id, dup_action: 'ChangeOffendingFieldAction')
+      expect(json).to include('created' => 2)
+      expect(assignment.teams.order(:id).pluck(:name)).to eq(['Alpha', 'Alpha (2)', 'Alpha (3)'])
+      expect(team.participants.pluck(:user_id)).to eq([student.id])
+    end
+  end
+
   describe 'updating existing records' do
     let(:update) { { dup_action: 'UpdateExistingRecordAction' } }
     let!(:course) { create(:course, name: 'ECE517', info: 'old', instructor: owner, institution: institution) }
@@ -337,7 +425,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
       expect(AssignmentTeam.find_by(name: 'T').participants.map { |p| p.user.username }).to match_array(%w[amy2 bob2])
     end
 
-    it 'updates a questionnaire and the questions at the same position, and adds new ones' do
+    it 'updates items by sequence number and adds new ones' do
       import('Questionnaire', "name,type,seq,txt,item_type\nRub,Review,1,Old text,Criterion\n")
       csv = "name,type,instruction_loc,seq,txt,item_type\nRub,Review,http://x,1,New text,Criterion\n" \
             "Rub,,,2,Second,Text area\n"
@@ -351,12 +439,13 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
 
   describe 'file handling' do
     it 'reports the real source line even after blank lines' do
-      import('Questionnaire', "name,type\nGood,Review\n\nBad,Nonsense\n")
+      import('Questionnaire', "name,type,txt,item_type\nGood,Review,One,Criterion\n\nBad,Nonsense,Two,Criterion\n")
       expect(json['errors'].first['row']).to eq(4)
     end
 
     it 'reports the start of a multiline record and the physical line of the next error' do
-      import('Questionnaire', "name,type\r\n\"First\r\nquestion\",Nonsense\r\n\r\nNext,Nonsense")
+      import('Questionnaire', "name,type,txt,item_type\r\n\"First\r\nitem\",Nonsense,One,Criterion\r\n" \
+                              "\r\nNext,Nonsense,Two,Criterion")
       expect(json.fetch('errors').pluck('row')).to eq([2, 5])
     end
 
@@ -367,7 +456,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     end
 
     it 'checks the file without saving when validate_only is set' do
-      import('Questionnaire', "name,type\nPreview,Review\n", validate_only: true)
+      import('Questionnaire', "name,type,txt,item_type\nPreview,Review,One,Criterion\n", validate_only: true)
       expect(response).to have_http_status(:ok)
       expect(json).to include('created' => 1, 'validate_only' => true)
       expect(Questionnaire.find_by(name: 'Preview')).to be_nil

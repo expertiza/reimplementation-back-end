@@ -19,20 +19,15 @@ class Item < ApplicationRecord
   validates :item_type, presence: true # user must define the item type
   validates :break_before, inclusion: { in: [true, false] }
 
-  # The item described by a questionnaire CSV row (used by questionnaire import), or nil
-  # when the row has no item. Raises DataTransfer::RowError for an unusable value.
+  # Read one item from either CSV format. Report missing or invalid values by column.
   def self.import_attributes(row)
-    return nil if row['txt'].nil? && row['item_type'].blank?
-
     attributes = DataTransfer.attributes_from_row(row, strings: %w[size alternatives min_label max_label],
                                                        booleans: %w[break_before], integers: %w[weight seq])
-    attributes.merge(txt: row['txt'].to_s, item_type: import_item_type(row['item_type']))
+    attributes.merge(txt: required_value(row, 'txt'), item_type: import_item_type(required_value(row, 'item_type')))
   end
 
   def self.import_item_type(raw)
     type = raw.to_s.strip
-    raise DataTransfer::RowError.new('is required', field: 'item_type') if type.empty?
-
     ITEM_TYPES.find { |t| t.casecmp?(type) } ||
       raise(DataTransfer::RowError.new("must be one of #{ITEM_TYPES.join(', ')}", field: 'item_type'))
   end
