@@ -48,8 +48,7 @@ class ResponseMap < ApplicationRecord
     nil
   end
 
-  def status
-    last = current_response
+  def status(last = current_response)
     return 'not_started' unless last
 
     last.is_submitted ? 'completed' : 'in_progress'

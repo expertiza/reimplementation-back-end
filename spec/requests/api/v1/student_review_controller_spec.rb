@@ -141,6 +141,33 @@ RSpec.describe 'StudentReview API', type: :request do
         end
       end
 
+      response '200', 'asks for resubmissions once for all reviews, not once per review' do
+        let(:assignment_id) { assignment.id }
+        let(:submission_queries) { [] }
+
+        before do
+          # An open review stage, so each submitted review is checked for resubmissions
+          AssignmentDueDate.create!(parent: assignment, deadline_type_id: ExpertizaConstants::DeadlineTypes::REVIEW,
+                                    round: 1, due_at: 1.week.from_now, submission_allowed_id: 1, review_allowed_id: 3)
+          extra_teams = Array.new(2) { |i| AssignmentTeam.create!(name: "Extra #{i}", parent_id: assignment.id) }
+          [reviewee_team, *extra_teams].each do |team|
+            map = ReviewResponseMap.create!(reviewer_id: participant.id, reviewee_id: team.id,
+                                            reviewed_object_id: assignment.id)
+            Response.create!(map_id: map.id, is_submitted: true, round: 1)
+          end
+          @subscription = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+            submission_queries << payload[:sql] if payload[:sql].include?('`submission_records`')
+          end
+        end
+
+        after { ActiveSupport::Notifications.unsubscribe(@subscription) }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['reviews'].size).to eq(3)
+          expect(submission_queries.size).to eq(1)
+        end
+      end
+
       response '200', 'lists earlier submitted versions' do
         let(:assignment_id) { assignment.id }
 

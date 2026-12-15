@@ -53,6 +53,20 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(File.exist?("#{dir}/my_notes.txt")).to be false
   end
 
+  it 'changes files under the review\'s row lock, which submitting takes too' do
+    locks = 0
+    allow_any_instance_of(ReviewResponseMap).to receive(:with_lock).and_wrap_original do |original, *args, &block|
+      locks += 1
+      original.call(*args, &block)
+    end
+
+    upload('a.txt')
+    delete "/responses/files?map_id=#{map.id}&name=a.txt", headers: headers
+
+    expect(response).to have_http_status(:no_content)
+    expect(locks).to eq(2)
+  end
+
   it 'replaces a file of the same name' do
     upload('a.txt', 'one')
     upload('a.txt', 'two')
@@ -131,6 +145,26 @@ RSpec.describe 'Review file attachments', type: :request do
 
     get "/responses/files?map_id=#{team_map.id}", headers: headers
     expect(response).to have_http_status(:ok)
+  end
+
+  it 'hides files attached after the latest submission from authors, but not from the reviewer' do
+    author = User.create!(username: 'rf_author2', password_digest: 'password', name: 'Author2',
+                          email: 'rf_author2@example.com', role_id: student.role_id)
+    member = AssignmentParticipant.create!(user_id: author.id, parent_id: assignment.id, handle: author.username)
+    TeamsParticipant.create!(team_id: team.id, participant_id: member.id, user_id: author.id)
+    author_headers = { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: author.id })}" }
+    upload('published.txt')
+    Response.create!(map_id: map.id, is_submitted: true)
+    File.write("#{dir}/draft.txt", 'x') # attached for a re-review, after the submission
+    FileUtils.touch("#{dir}/draft.txt", mtime: Time.now + 60)
+
+    get "/responses/files?map_id=#{map.id}", headers: author_headers
+    expect(JSON.parse(response.body).map { |f| f['name'] }).to eq(['published.txt'])
+    get "/responses/download_file?map_id=#{map.id}&name=draft.txt", headers: author_headers
+    expect(response).to have_http_status(:not_found)
+
+    get "/responses/files?map_id=#{map.id}", headers: headers
+    expect(JSON.parse(response.body).map { |f| f['name'] }).to eq(%w[draft.txt published.txt])
   end
 
   it 'lets an author read the files only once the review is submitted, and never change them' do

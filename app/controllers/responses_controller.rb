@@ -21,11 +21,7 @@ class ResponsesController < ApplicationController
       map = ResponseMap.find_by(id: id)
       return false unless map
 
-      assignment = map.reviewer_assignment
-      response_owner?(map) ||
-        (%w[files download_file].include?(action_name) && author_of_reviewed_work?(map)) ||
-        (assignment && (current_user_teaching_staff_of_assignment?(assignment.id) ||
-                        parent_admin_for_assignment?(assignment)))
+      reviewer_side?(map) || (%w[files download_file].include?(action_name) && author_of_reviewed_work?(map))
 
     when 'update', 'submit'
       resp = Response.find_by(id: params[:id])
@@ -134,6 +130,45 @@ class ResponsesController < ApplicationController
   # Lock the response and calculate final score
   def submit
     return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
+
+    # Under the map's row lock, which review file uploads and deletes also take
+    @response.response_map.with_lock do
+      @response.reload
+      submit_locked
+    end
+  end
+
+  # PATCH /responses/:id/unsubmit
+  # Instructor/Admin allows a submitted response to be reopened for editing.
+  def unsubmit
+    return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
+
+    if @response.is_submitted?
+      if @response.update(is_submitted: false)
+        render json: { message: "#{response_label} reopened for editing. The reviewer can now make changes.", response: @response }, status: :ok
+      else
+        render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
+      end
+    else
+      render json: { error: "This #{response_label.downcase} is not submitted, so it cannot be reopened" }, status: :unprocessable_entity
+    end
+  end
+
+  # DELETE /responses/:id
+  # Instructor/Admin deletes a response
+  def destroy
+    return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
+
+    @response.destroy
+    head :no_content
+  rescue StandardError => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  private
+
+  # The submit checks and the save, run while the review's row lock is held.
+  def submit_locked
     if @response.is_submitted?
       return render json: { error: "#{response_label} has already been submitted" }, status: :unprocessable_entity
     end
@@ -177,35 +212,6 @@ class ResponsesController < ApplicationController
       render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
     end
   end
-
-  # PATCH /responses/:id/unsubmit
-  # Instructor/Admin allows a submitted response to be reopened for editing.
-  def unsubmit
-    return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
-
-    if @response.is_submitted?
-      if @response.update(is_submitted: false)
-        render json: { message: "#{response_label} reopened for editing. The reviewer can now make changes.", response: @response }, status: :ok
-      else
-        render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
-      end
-    else
-      render json: { error: "This #{response_label.downcase} is not submitted, so it cannot be reopened" }, status: :unprocessable_entity
-    end
-  end
-
-  # DELETE /responses/:id
-  # Instructor/Admin deletes a response
-  def destroy
-    return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
-
-    @response.destroy
-    head :no_content
-  rescue StandardError => e
-    render json: { error: e.message }, status: :unprocessable_entity
-  end
-
-  private
 
   def set_response
     @response = Response.find_by(id: params[:id])
@@ -261,6 +267,14 @@ class ResponsesController < ApplicationController
     team = map.reviewee
     user_logged_in? && team.is_a?(AssignmentTeam) && team.users.include?(current_user) &&
       Response.exists?(map_id: map.id, is_submitted: true)
+  end
+
+  # The reviewer, or staff who may act for them.
+  def reviewer_side?(map)
+    assignment = map.reviewer_assignment
+    response_owner?(map) ||
+      (assignment && (current_user_teaching_staff_of_assignment?(assignment.id) ||
+                      parent_admin_for_assignment?(assignment)))
   end
 
   def response_owner?(map)

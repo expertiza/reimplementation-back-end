@@ -337,6 +337,14 @@ RSpec.describe ResponsesController, type: :controller do
       allow(controller).to receive(:reviewee_topic_for).with(response_map_double).and_return(nil)
       allow(response_double).to receive(:updated_at).and_return(server_ts)
       allow(response_double).to receive(:without_content?).and_return(false)
+      allow(response_double).to receive(:reload)
+      allow(response_map_double).to receive(:with_lock).and_yield
+    end
+
+    it 'submits under the review\'s row lock' do
+      allow(response_double).to receive(:is_submitted?).and_return(true)
+      expect(response_map_double).to receive(:with_lock).and_yield
+      patch :submit, params: { id: 1 }
     end
 
     context 'when the review is blank' do

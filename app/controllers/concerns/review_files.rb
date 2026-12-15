@@ -14,6 +14,7 @@ module ReviewFiles
   # GET /responses/files?map_id=:id
   def files
     names = Dir.exist?(@review_dir) ? Dir.children(@review_dir).sort : []
+    names = names.select { |name| visible_file?(File.join(@review_dir, name)) }
     render json: names.map { |name| { name: name, size: File.size(File.join(@review_dir, name)) } }
   end
 
@@ -24,9 +25,11 @@ module ReviewFiles
     return file_error(error, :bad_request) if error
 
     name = FileHelper.clean_filename(uploaded.original_filename.tr('\\', '/'))
-    FileUtils.mkdir_p(@review_dir)
-    replace_file(File.join(@review_dir, name), uploaded)
-    render json: { name: name }, status: :created
+    locked_change do
+      FileUtils.mkdir_p(@review_dir)
+      replace_file(File.join(@review_dir, name), uploaded)
+      render json: { name: name }, status: :created
+    end
   end
 
   # GET /responses/download_file?map_id=:id&name=:name
@@ -39,14 +42,27 @@ module ReviewFiles
 
   # DELETE /responses/files?map_id=:id&name=:name
   def delete_file
-    path = review_file_path
-    return file_error('File not found.', :not_found) unless path
+    locked_change do
+      path = review_file_path
+      next file_error('File not found.', :not_found) unless path
 
-    File.delete(path)
-    head :no_content
+      File.delete(path)
+      head :no_content
+    end
   end
 
   private
+
+  # Runs a file change under the review's row lock, after checking the review is still open.
+  # Submitting takes the same lock, so a submit cannot slip in between the check and the change.
+  def locked_change
+    @map.with_lock do
+      refusal = change_refusal(@map)
+      next file_error(refusal, :forbidden) if refusal
+
+      yield
+    end
+  end
 
   # A file with the same name replaces the old one (as legacy does; there is no version history).
   # Written to a temp file first, so a failed write never destroys the file being replaced.
@@ -73,9 +89,7 @@ module ReviewFiles
     team = map&.reviewee
     return file_error('This response does not take files.', :not_found) unless team.is_a?(AssignmentTeam)
 
-    refusal = change_refusal(map)
-    return file_error(refusal, :forbidden) if refusal
-
+    @map = map
     team.set_team_directory_num
     @review_dir = "#{team.path}_review/#{map.id}"
   end
@@ -93,7 +107,15 @@ module ReviewFiles
   # basename keeps the name inside the review's own folder.
   def review_file_path
     path = File.join(@review_dir, File.basename(params[:name].to_s))
-    path if File.file?(path)
+    path if File.file?(path) && visible_file?(path)
+  end
+
+  # Authors see only files attached before the latest submitted version; newer ones belong to a
+  # review that is being redone. The reviewer and staff see everything.
+  def visible_file?(path)
+    return true if reviewer_side?(@map)
+
+    File.mtime(path) <= (@published_at ||= Response.where(map_id: @map.id, is_submitted: true).maximum(:updated_at))
   end
 
   def file_error(message, status)

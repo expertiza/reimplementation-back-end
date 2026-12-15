@@ -11,7 +11,8 @@ class StudentReviewController < ApplicationController
     reviewer_id = reviewer_id_for(@participant)
     mappings    = ReviewResponseMap
                   .where(reviewer_id: reviewer_id, reviewed_object_id: @assignment.id)
-                  .includes(:responses, :reviewee)
+                  .includes(:responses, :reviewee).to_a
+    preload_submission_times(mappings)
     # Shuffle calibration reviews so they appear at unpredictable positions
     # in the list, preventing students from identifying them by position.
     mappings = mappings.sort_by { rand } if @assignment.is_calibrated?
@@ -57,9 +58,17 @@ class StudentReviewController < ApplicationController
     SignedUpTeam.find_by(team_id: team&.id)&.project_topic
   end
 
+  # One query for the latest submission of every reviewed team, instead of one per review.
+  def preload_submission_times(mappings)
+    times = SubmissionRecord.where(assignment_id: @assignment.id, team_id: mappings.map(&:reviewee_id))
+                            .group(:team_id).maximum(:updated_at)
+    mappings.each { |map| map.latest_submission_times = times }
+  end
+
   # Serializes a ReviewResponseMap into the shape returned by the list endpoint.
   def serialize_mapping(map)
     topic = topic_of(map.reviewee)
+    current = map.current_response # once per review; the fields below all derive from it
 
     {
       mapping_id: map.id,
@@ -67,17 +76,17 @@ class StudentReviewController < ApplicationController
       reviewee_team_name: map.reviewee&.name,
       topic_id: topic&.id,
       topic_name: topic&.topic_name,
-      status: map.status,
+      status: map.status(current),
       # Round the action link opens: the review being worked on, else the one about to start.
-      round: map.current_response&.round || map.new_response_round,
+      round: current&.round || map.new_response_round,
       submission_updated: map.has_submission_been_updated?,
-      previous_versions: previous_versions(map)
+      previous_versions: previous_versions(map, current)
     }
   end
 
   # Submitted responses other than the one being worked on, newest first.
-  def previous_versions(map)
-    (map.responses.select(&:is_submitted) - [map.current_response])
+  def previous_versions(map, current)
+    (map.responses.select(&:is_submitted) - [current])
       .sort_by(&:id).reverse
       .map { |r| { response_id: r.id, round: r.round, updated_at: r.updated_at } }
   end

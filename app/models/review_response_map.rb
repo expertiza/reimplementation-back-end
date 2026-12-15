@@ -8,6 +8,10 @@ class ReviewResponseMap < ResponseMap
     reviewing_is_done_by_teams? ? AssignmentTeam.find_by(id: reviewer_id) : super
   end
 
+  # Latest SubmissionRecord time per reviewee team ({ team_id => time }). The list sets it once for
+  # all its maps, so outdated? needs no query per map; without it each map asks the database.
+  attr_accessor :latest_submission_times
+
   # Current round's questionnaire, then unscoped, then first.
   # Legacy rule (Response#create_or_get_response): review again in a new round, or after the
   # team resubmits. A response without a round counts as current so a draft is never dropped.
@@ -15,9 +19,7 @@ class ReviewResponseMap < ResponseMap
     return false if DueDate.current_stage_for(assignment) == 'Finished'
     return true if response.round && response.round < current_round
 
-    response.is_submitted &&
-      SubmissionRecord.where(team_id: reviewee_id, assignment_id: reviewed_object_id)
-                      .where('updated_at > ?', response.updated_at).exists?
+    response.is_submitted && submitted_since?(response.updated_at)
   end
 
   def new_response_round
@@ -72,6 +74,17 @@ class ReviewResponseMap < ResponseMap
   def review_rubric_links
     assignment.assignment_questionnaires.includes(:questionnaire).order(:id)
               .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
+  end
+
+  # True when the reviewed team has submitted again after `time`.
+  def submitted_since?(time)
+    if latest_submission_times
+      latest = latest_submission_times[reviewee_id]
+      return latest.present? && latest > time
+    end
+
+    SubmissionRecord.where(team_id: reviewee_id, assignment_id: reviewed_object_id)
+                    .where('updated_at > ?', time).exists?
   end
 
   # Picks the AssignmentQuestionnaire link to use for a round from `links` (in id order):
