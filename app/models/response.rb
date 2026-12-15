@@ -17,7 +17,7 @@ class Response < ApplicationRecord
   end
 
   # The rubric the saved answers belong to; nil before anything is answered.
-  def questionnaire_of_answers
+  def questionnaire_for_answers
     scores.first&.item&.questionnaire
   end
 
@@ -27,7 +27,7 @@ class Response < ApplicationRecord
   # so we fall back to the first AssignmentQuestionnaire when the round-specific lookup fails.
   def questionnaire
     # The rubric the answers belong to wins: the round lookup below cannot tell rubric types apart.
-    answered = questionnaire_of_answers
+    answered = questionnaire_for_answers
     return answered if answered
 
     assignment_questionnaires = reviewer_assignment.assignment_questionnaires

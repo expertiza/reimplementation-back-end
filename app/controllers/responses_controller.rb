@@ -150,7 +150,7 @@ class ResponsesController < ApplicationController
       rescue ArgumentError, TypeError
         nil
       end
-      if client_ts && @response.updated_at.to_i != client_ts.to_i
+      if client_ts && @response.updated_at.floor(3) != client_ts.floor(3)
         return render json: { error: 'Your review is out of date. Please refresh and try again.' },
                       status: :conflict
       end
@@ -248,7 +248,7 @@ class ResponsesController < ApplicationController
 
   # A saved review is shown with the rubric it was answered on.
   def rubric_for(map, response, round = nil)
-    response&.questionnaire_of_answers || map.current_questionnaire(round)
+    response&.questionnaire_for_answers || map.current_questionnaire(round)
   end
 
   # As in legacy, files can be attached only when the rubric has an upload question.

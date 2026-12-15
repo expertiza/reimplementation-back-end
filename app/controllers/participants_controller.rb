@@ -141,15 +141,6 @@ class ParticipantsController < ApplicationController
 
   private
 
-  # Sets the authorization and the permissions that come with it
-  def apply_authorization(participant, authorization)
-    participant.assign_attributes(
-      retrieve_participant_permissions(authorization)
-        .slice(:can_submit, :can_review, :can_take_quiz, :can_mentor)
-        .merge(authorization: authorization)
-    )
-  end
-
   # Filters participants based on the provided user
   # Returns participants ordered by their IDs
   def filter_user_participants(user)

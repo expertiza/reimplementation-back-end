@@ -390,6 +390,11 @@ RSpec.describe ResponsesController, type: :controller do
         expect(body['error']).to eq('Your review is out of date. Please refresh and try again.')
       end
 
+      it 'returns 409 when another save landed within the same second' do
+        patch :submit, params: { id: 1, updated_at: (server_ts - 0.5).iso8601(3) }
+        expect(response).to have_http_status(:conflict)
+      end
+
       it 'proceeds when client timestamp matches server timestamp' do
         allow(DueDate).to receive(:assignment_open_for?).and_return(true)
         allow(response_double).to receive(:aggregate_questionnaire_score).and_return(0)

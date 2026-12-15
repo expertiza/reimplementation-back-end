@@ -27,4 +27,14 @@ module ParticipantsHelper
 
     default_permissions.merge(permissions_map[authorization])
   end
+
+  # Sets a participant's authorization and the permissions that come with it (not saved).
+  # Shared here so any controller that changes authorizations does it the same way.
+  def apply_authorization(participant, authorization)
+    participant.assign_attributes(
+      retrieve_participant_permissions(authorization)
+        .slice(:can_submit, :can_review, :can_take_quiz, :can_mentor)
+        .merge(authorization: authorization)
+    )
+  end
 end

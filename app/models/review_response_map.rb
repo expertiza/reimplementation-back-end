@@ -74,6 +74,9 @@ class ReviewResponseMap < ResponseMap
               .reject { |aq| aq.questionnaire&.questionnaire_type.to_s.match?(OTHER_RUBRIC_TYPES) }
   end
 
+  # Picks the AssignmentQuestionnaire link to use for a round from `links` (in id order):
+  # the link for that round, else the one used in every round (used_in_round nil), else the link
+  # of the latest round that has one. If several links share a round, the earliest wins.
   def pick_rubric_link(links, round)
     by_round = links.reverse.index_by(&:used_in_round) # reversed so the earliest link wins
     (round.positive? && by_round[round]) || by_round[nil] || by_round[by_round.keys.compact.max]
