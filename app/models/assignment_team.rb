@@ -101,16 +101,18 @@ class AssignmentTeam < Team
     ReviewResponseMap.create(reviewee_id: id, reviewer_id: reviewer.get_reviewer.id, reviewed_object_id: assignment.id, reviewing_is_done_by_teams: assignment.is_review_done_by_teams)
   end
 
-  # Returns the files this team has uploaded (see SubmittedContentController#submit_file).
+  # Returns the paths of all files the team has uploaded (SubmittedContentController#submit_file),
+  # including files inside subfolders. Empty folders are not counted.
   def submitted_files
-    return [] unless directory_num
+    return [] if directory_num.nil?
 
-    Dir.glob('**/*', base: path).map { |name| File.join(path, name) }.select { |file| File.file?(file) }
+    Dir.glob(File.join(path, '**', '*')).select { |f| File.file?(f) }
   end
 
   # Whether the team has submitted work or not
+  # Hyperlinks are checked first so the disk scan is skipped when they are present
   def has_submissions?
-    submitted_files.any? || hyperlinks.any?
+    hyperlinks.any? || submitted_files.any?
   end
 
   # Computes the weighted average peer review grade for this team across all reviewers.

@@ -1789,7 +1789,7 @@ paths:
           description: file does not exist
         '200':
           description: file downloaded
-  "/submitted_content/list_files":
+  "/submitted_content/list_submitted_artifacts":
     get:
       summary: list files and hyperlinks
       tags:
