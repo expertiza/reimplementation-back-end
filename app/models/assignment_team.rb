@@ -110,15 +110,18 @@ class AssignmentTeam < Team
     ReviewResponseMap.create(reviewee_id: id, reviewer_id: reviewer.get_reviewer.id, reviewed_object_id: assignment.id, reviewing_is_done_by_teams: assignment.is_review_done_by_teams)
   end
 
-  # Returns submitted files for this team.
-  # File storage is not yet implemented in the reimplementation — returns empty array as stub.
+  # Returns the paths of all files the team has uploaded (SubmittedContentController#submit_file),
+  # including files inside subfolders. Empty folders are not counted.
   def submitted_files
-    []
+    return [] if directory_num.nil?
+
+    Dir.glob(File.join(path, '**', '*')).select { |f| File.file?(f) }
   end
 
   # Whether the team has submitted work or not
+  # Hyperlinks are checked first so the disk scan is skipped when they are present
   def has_submissions?
-    submitted_files.any? || submitted_hyperlinks.present?
+    submitted_hyperlinks.present? || submitted_files.any?
   end
 
   # Computes the weighted average peer review grade for this team across all reviewers.
@@ -203,11 +206,6 @@ class AssignmentTeam < Team
     raise 'The assignment cannot be found.' if assignment.nil?
 
     ReviewResponseMap.create(reviewee_id: id, reviewer_id: reviewer.get_reviewer.id, reviewed_object_id: assignment.id, reviewing_is_done_by_teams: assignment.is_review_done_by_teams)
-  end
-
-  # Whether the team has submitted work or not
-  def has_submissions?
-    submitted_files.any? || submitted_hyperlinks.present?
   end
 
   protected

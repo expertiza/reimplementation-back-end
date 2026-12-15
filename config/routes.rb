@@ -116,6 +116,8 @@ Rails.application.routes.draw do
       scope '/assignments/:assignment_id' do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
         get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
+        get 'student_review/:mapping_id/list_submitted_artifacts', to: 'student_review#list_submitted_artifacts', as: :student_review_list_submitted_artifacts
+        get 'student_review/:mapping_id/download', to: 'student_review#download', as: :student_review_download
       end
 
       resources :signed_up_teams do
@@ -133,7 +135,7 @@ Rails.application.routes.draw do
       resources :submitted_content do
         collection do
           get    :download
-          get    :list_files
+          get    :list_submitted_artifacts
           delete :remove_hyperlink
           post   :submit_file
           post   :submit_hyperlink
