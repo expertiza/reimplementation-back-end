@@ -18,6 +18,19 @@ describe Response do
   let(:response_map) { ResponseMap.new(assignment: assignment, reviewee: participant, reviewer: participant2) }
   let(:response) { Response.new(map_id: review_response_map.id, response_map: review_response_map, round:1, scores: [answer]) }
 
+  describe '#without_content?' do
+    it 'is true with no answers or only empty ones, and no overall comment' do
+      expect(Response.new(scores: [])).to be_without_content
+      expect(Response.new(scores: [Answer.new(answer: nil, comments: '')])).to be_without_content
+    end
+
+    it 'is false once an item has a score (even 0), a comment, or there is an overall comment' do
+      expect(Response.new(scores: [Answer.new(answer: 0)])).not_to be_without_content
+      expect(Response.new(scores: [Answer.new(comments: 'ok')])).not_to be_without_content
+      expect(Response.new(additional_comment: 'ok', scores: [])).not_to be_without_content
+    end
+  end
+
   # Compare the current response score with other scores on the same artifact, and test if the difference is significant enough to notify
   # instructor.
   describe '#reportable_difference?' do

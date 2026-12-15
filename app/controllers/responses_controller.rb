@@ -138,6 +138,11 @@ class ResponsesController < ApplicationController
       return render json: { error: "#{response_label} has already been submitted" }, status: :unprocessable_entity
     end
 
+    if @response.without_content?
+      return render json: { error: "Cannot submit a blank #{response_label.downcase}. Answer at least one item." },
+                    status: :unprocessable_entity
+    end
+
     # Optimistic concurrency: reject if another window saved a draft since the client last loaded.
     if params[:updated_at].present?
       client_ts = begin

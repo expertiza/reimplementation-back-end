@@ -26,6 +26,10 @@ class StudentReviewController < ApplicationController
       is_dynamic: @assignment.review_assignment_strategy == 'Auto-Selected',
       topics_assigned_by_bidding: @assignment.topics_assigned_by_bidding,
       can_choose_topic_to_review: @assignment.can_choose_topic_to_review,
+      # "Required" is the assignment's target; students may request more, up to the allowed cap.
+      num_reviews_required: @assignment.num_reviews_required,
+      num_review_rounds: @assignment.num_review_rounds,
+      can_request_review: ReviewAllocator.new(@assignment).can_accept_more_reviews?(@participant),
       num_reviews_total: review_list.size,
       num_reviews_completed: completed,
       num_reviews_in_progress: in_progress,

@@ -25,10 +25,8 @@ module ReviewFiles
 
     name = FileHelper.clean_filename(uploaded.original_filename.tr('\\', '/'))
     FileUtils.mkdir_p(@review_dir)
-    write_new_file(File.join(@review_dir, name), uploaded)
+    replace_file(File.join(@review_dir, name), uploaded)
     render json: { name: name }, status: :created
-  rescue Errno::EEXIST
-    file_error('A file with that name is already attached. Delete it first or rename yours.', :conflict)
   end
 
   # GET /responses/download_file?map_id=:id&name=:name
@@ -50,16 +48,14 @@ module ReviewFiles
 
   private
 
-  # EXCL: never replace an earlier upload silently. A failed write leaves nothing behind.
-  def write_new_file(path, uploaded)
-    created = false
-    File.open(path, File::WRONLY | File::CREAT | File::EXCL, binmode: true) do |f|
-      created = true
-      f.write(uploaded.read)
-    end
-  rescue StandardError
-    FileUtils.rm_f(path) if created
-    raise
+  # A file with the same name replaces the old one (as legacy does; there is no version history).
+  # Written to a temp file first, so a failed write never destroys the file being replaced.
+  def replace_file(path, uploaded)
+    temp = "#{path}.#{SecureRandom.hex(4)}.part"
+    File.binwrite(temp, uploaded.read)
+    File.rename(temp, path)
+  ensure
+    FileUtils.rm_f(temp)
   end
 
   def upload_error(uploaded)

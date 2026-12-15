@@ -336,6 +336,21 @@ RSpec.describe ResponsesController, type: :controller do
       allow(response_map_double).to receive(:reviewer_assignment).and_return(assignment_double)
       allow(controller).to receive(:reviewee_topic_for).with(response_map_double).and_return(nil)
       allow(response_double).to receive(:updated_at).and_return(server_ts)
+      allow(response_double).to receive(:without_content?).and_return(false)
+    end
+
+    context 'when the review is blank' do
+      before do
+        allow(response_double).to receive(:is_submitted?).and_return(false)
+        allow(response_double).to receive(:without_content?).and_return(true)
+      end
+
+      it 'returns 422 and does not submit' do
+        expect(response_double).not_to receive(:save)
+        patch :submit, params: { id: 1 }
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(JSON.parse(response.body)['error']).to eq('Cannot submit a blank response. Answer at least one item.')
+      end
     end
 
     context 'when response not found' do

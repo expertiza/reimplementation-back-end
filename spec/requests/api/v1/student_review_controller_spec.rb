@@ -71,6 +71,23 @@ RSpec.describe 'StudentReview API', type: :request do
           expect(data['num_reviews_completed']).to eq(0)
           expect(data['num_reviews_in_progress']).to eq(0)
           expect(data['reviews']).to eq([])
+          expect(data['can_request_review']).to be true
+        end
+      end
+
+      response '200', 'reports the required count and stops offering reviews at the allowed cap' do
+        let(:assignment_id) { assignment.id }
+
+        before do
+          assignment.update!(num_reviews_required: 2, num_reviews_allowed: 1)
+          ReviewResponseMap.create!(reviewer_id: participant.id, reviewee_id: reviewee_team.id,
+                                    reviewed_object_id: assignment.id)
+        end
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['num_reviews_required']).to eq(2)
+          expect(data['can_request_review']).to be false
         end
       end
 

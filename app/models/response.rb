@@ -11,6 +11,11 @@ class Response < ApplicationRecord
   alias map response_map
   delegate :reviewer_assignment, :response_assignment, :reviewee, :reviewer, to: :map
 
+  # True when no item has a score or comment and there is no overall comment.
+  def without_content?
+    additional_comment.blank? && scores.all? { |a| a.answer.nil? && a.comments.blank? }
+  end
+
   # The rubric the saved answers belong to; nil before anything is answered.
   def questionnaire_of_answers
     scores.first&.item&.questionnaire

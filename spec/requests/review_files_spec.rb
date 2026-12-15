@@ -53,11 +53,16 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(File.exist?("#{dir}/my_notes.txt")).to be false
   end
 
-  it 'refuses a duplicate name, a bad extension and a path outside the folder' do
-    upload('a.txt')
-    upload('a.txt')
-    expect(response).to have_http_status(:conflict)
+  it 'replaces a file of the same name' do
+    upload('a.txt', 'one')
+    upload('a.txt', 'two')
 
+    expect(response).to have_http_status(:created)
+    expect(File.read("#{dir}/a.txt")).to eq('two')
+    expect(Dir.children(dir)).to eq(['a.txt'])
+  end
+
+  it 'refuses a bad extension and a path outside the folder' do
     upload('a.exe')
     expect(response).to have_http_status(:bad_request)
 
@@ -66,11 +71,14 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it 'leaves nothing behind when writing an upload fails' do
+  it 'leaves nothing behind, and keeps the old file, when writing an upload fails' do
+    upload('a.txt', 'one')
     allow_any_instance_of(ActionDispatch::Http::UploadedFile).to receive(:read).and_raise(Errno::ENOSPC)
-    upload('a.txt')
+    upload('a.txt', 'two')
+
     expect(response).to have_http_status(:internal_server_error)
-    expect(File.exist?("#{dir}/a.txt")).to be false
+    expect(File.read("#{dir}/a.txt")).to eq('one')
+    expect(Dir.children(dir)).to eq(['a.txt'])
   end
 
   it 'answers HEAD on a submitted review like GET' do
