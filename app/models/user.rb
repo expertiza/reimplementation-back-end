@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class User < ApplicationRecord
+  include UserImportExport
   has_secure_password
   after_initialize :set_defaults
 
@@ -90,13 +91,18 @@ class User < ApplicationRecord
     false
   end
 
+  # Follow parent_id to see whether this user created the account directly or indirectly.
+  # Stop if older data contains a cycle.
   def recursively_parent_of(user)
-    p = user.parent
-    return false if p.nil?
-    return true if p == self
-    return false if p.role.super_admin?
+    seen = Set.new
+    creator = user&.parent
+    while creator && seen.add?(creator.id)
+      return true if creator.id == id
+      return false if creator.super_administrator?
 
-    recursively_parent_of(p)
+      creator = creator.parent
+    end
+    false
   end
 
   def teaching_assistant_for?(student)
@@ -113,6 +119,27 @@ class User < ApplicationRecord
 
   def teaching_assistant?
     true if role.ta?
+  end
+
+  # Does this user's role include all privileges of the named role?
+  def at_least?(role_name)
+    role.present? && role.all_privileges_of?(Role.find_by(name: role_name))
+  end
+
+  def super_admin? = at_least?('Super Administrator')
+
+  # Instructors manage their own records. Teaching assistants must be assigned to the course.
+  # Administrators also manage records owned by instructors whose accounts they created directly or indirectly.
+  def can_manage?(resource)
+    return false unless resource
+    return manages_as_admin?(resource) if at_least?('Administrator')
+
+    manages_as_instructor_or_ta?(resource)
+  end
+
+  # Super administrators can import and export across all courses and assignments.
+  def can_transfer?(resource)
+    super_admin? || can_manage?(resource)
   end
 
   def self.from_params(params)
@@ -157,4 +184,31 @@ class User < ApplicationRecord
     User.where(parent_id: id).pluck(:id) + [id]
   end
 
+  private
+
+  def manages_as_admin?(resource)
+    owner = owner_of(resource)
+    owner.present? && (owner.id == id || recursively_parent_of(owner))
+  end
+
+  def manages_as_instructor_or_ta?(resource)
+    case role&.name
+    when 'Instructor' then owner_of(resource)&.id == id
+    when 'Teaching Assistant' then mapped_to_course_of?(resource)
+    else false
+    end
+  end
+
+  def mapped_to_course_of?(resource)
+    course = resource.is_a?(Course) ? resource : resource.course
+    course.present? && TaMapping.exists?(user_id: id, course_id: course.id)
+  end
+
+  # An assignment in a course belongs to the course instructor.
+  def owner_of(resource)
+    case resource
+    when Assignment then resource.course ? resource.course.instructor : resource.instructor
+    when Course then resource.instructor
+    end
+  end
 end

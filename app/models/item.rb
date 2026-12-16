@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Item < ApplicationRecord
+  include ItemImport
+
   # All valid item types supported by the application.
   # Used by ItemsController#types to return the list to the front-end,
   # and can be used elsewhere for validation or display.
@@ -16,6 +18,20 @@ class Item < ApplicationRecord
   validates :txt, length: { minimum: 0, allow_nil: false, message: "can't be nil" } # text content must be provided
   validates :item_type, presence: true # user must define the item type
   validates :break_before, inclusion: { in: [true, false] }
+
+  # Read one item from either CSV format. Report missing or invalid values by column.
+  def self.import_attributes(row)
+    attributes = DataTransfer.attributes_from_row(row, strings: %w[size alternatives min_label max_label],
+                                                       booleans: %w[break_before], integers: %w[weight seq])
+    attributes.merge(txt: required_value(row, 'txt'), item_type: import_item_type(required_value(row, 'item_type')))
+  end
+
+  def self.import_item_type(raw)
+    type = raw.to_s.strip
+    ITEM_TYPES.find { |t| t.casecmp?(type) } ||
+      raise(DataTransfer::RowError.new("must be one of #{ITEM_TYPES.join(', ')}", field: 'item_type'))
+  end
+  private_class_method :import_item_type
 
   def scorable?
     false

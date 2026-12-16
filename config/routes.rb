@@ -9,6 +9,12 @@ Rails.application.routes.draw do
   # Defines the root path route ("/")
   # root "articles#index"
   post '/login', to: 'authentication#login'
+
+  # GET lists the fields for a model. POST imports or exports the CSV.
+  get 'import/:class', to: 'import#index'
+  post 'import/:class', to: 'import#import'
+  get 'export/:class', to: 'export#index'
+  post 'export/:class', to: 'export#export'
       resources :institutions
       resources :roles do
         collection do
@@ -116,7 +122,8 @@ Rails.application.routes.draw do
       scope '/assignments/:assignment_id' do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
         get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
-        get 'student_review/:mapping_id/list_submitted_artifacts', to: 'student_review#list_submitted_artifacts', as: :student_review_list_submitted_artifacts
+        get 'student_review/:mapping_id/list_submitted_artifacts',
+            to: 'student_review#list_submitted_artifacts', as: :student_review_list_submitted_artifacts
         get 'student_review/:mapping_id/download', to: 'student_review#download', as: :student_review_download
       end
 

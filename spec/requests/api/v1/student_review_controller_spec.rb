@@ -378,7 +378,7 @@ RSpec.describe 'StudentReview API', type: :request do
       let(:assignment_id) { assignment.id }
       let(:mapping_id)    { mapping.id }
       let(:'folder[name]') { '/' }
-      let(:upload_dir)    { Dir.mktmpdir }
+      let(:upload_dir) { Dir.mktmpdir }
 
       before do
         reviewee_team.update!(directory_num: 0, submitted_hyperlinks: ['https://example.com/work'].to_yaml)

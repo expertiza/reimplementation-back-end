@@ -24,7 +24,18 @@ class Assignment < ApplicationRecord
   validates :name, presence: true
 
   # Virtual attributes not backed by a DB column
-  attr_accessor :title, :description
+  attr_accessor :title, :description, :creator, :copy_roster
+
+  # Copy participants only when requested. If the copy fails, Rails rolls back the new assignment too.
+  validate on: :create, if: :copy_roster do
+    errors.add(:base, 'The assignment must belong to a course to import its participants') unless course
+  end
+  after_create :copy_course_participants, if: :copy_roster
+
+  # Use the course instructor for a course assignment and the creator for a standalone assignment.
+  before_validation on: :create, if: :creator do
+    self.instructor_id = course&.instructor_id || creator.id
+  end
 
   # Map frontend field names to the actual DB column names
   alias_attribute :review_strategy, :review_assignment_strategy
@@ -127,33 +138,21 @@ class Assignment < ApplicationRecord
     path_text + FileHelper.clean_path(directory_path)
   end
 
-  # Add a participant to the assignment based on the provided user_id.
-  # This method first finds the User with the given user_id. If the user does not exist, it raises an error.
-  # It then checks if the user is already a participant in the assignment. If so, it raises an error.
-  # If the user is not a participant, a new AssignmentParticipant is created and associated with the assignment.
-  # The participant's handle is set, and the newly created participant is returned.
-  # Raises an error if the user does not exist or if the user is already a participant.
-  # Returns the newly created AssignmentParticipant.
-  def add_participant(user_id)
-    # Find the User with the provided user_id
-    user = User.find_by(id: user_id)
-    # Check if the user exists
+  # Accept a user or ID. Raise an error for an unknown user or an existing participant.
+  def add_participant(user_or_id)
+    user = user_or_id.is_a?(User) ? user_or_id : User.find_by(id: user_or_id)
     raise 'The user account does not exist' if user.nil?
 
-    # Check if the user is already a participant in the assignment
-    participant = AssignmentParticipant.find_by(parent_id: id, user_id: user.id)
-    if participant
-      # Raises error if the user is already a participant
-      raise "The user #{user.username} is already a participant."
-    end
+    participant, created = AssignmentParticipant.find_or_add_participant(parent_id: id, user: user)
+    raise "The user #{user.username} is already a participant." unless created
 
-    # Create a new AssignmentParticipant associated with the assignment and user
-    new_part = AssignmentParticipant.create(parent_id: id,
-                                            user_id: user.id)
-    # Set the participant's handle
-    new_part.set_handle
-    # Return the newly created AssignmentParticipant
-    new_part
+    participant
+  end
+
+  def copy_course_participants
+    course.participants.includes(:user).find_each do |course_participant|
+      AssignmentParticipant.find_or_add_participant(parent_id: id, user: course_participant.user) if course_participant.user
+    end
   end
 
   # Remove a participant from the assignment based on the provided user_id.

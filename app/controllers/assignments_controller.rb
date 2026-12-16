@@ -1,10 +1,8 @@
 class AssignmentsController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :not_found
 
-  # Analogous to CoursesController#action_allowed? — both delegate ownership
-  # checks to current_user_can_manage?. The only intentional difference is the
-  # collection-action gate: TAs may create and list assignments (for courses
-  # they are mapped to), whereas only Instructors and above may create courses.
+  # Listing and creating assignments require teaching assistant privileges or higher.
+  # The other actions also check access to the specific assignment.
   def action_allowed?
     return current_user_has_ta_privileges? if action_name.in?(%w[index create])
 
@@ -51,21 +49,13 @@ class AssignmentsController < ApplicationController
 
   # POST /assignments
   def create
-    assignment = Assignment.new(assignment_params)
-    # Instructor for an assignment is taken from the course instructor if the assignment
-    # belongs to a course; otherwise, the instructor is the current user.
-    # (If the assignment doesn't belong to a course, there can't be a TA, so we don't
-    # have to worry about that case. If an admin creates an assignment and wants it to
-    # belong to an instructor, they can impersonate the instructor instead.)
-    assignment.instructor_id = if assignment.course_id.present?
-                                 Course.find_by(id: assignment.course_id)&.instructor_id || current_user.id
-                               else
-                                 current_user.id
-                               end
-    if assignment.save
+    copy_roster = ActiveModel::Type::Boolean.new.cast(params[:import_course_participants])
+    assignment = Assignment.create(assignment_params.merge(creator: current_user, copy_roster: copy_roster))
+    if assignment.persisted?
       render json: assignment, status: :created
     else
-      render json: assignment.errors, status: :unprocessable_entity
+      render json: assignment.errors[:base].any? ? { error: assignment.errors[:base].first } : assignment.errors,
+             status: :unprocessable_entity
     end
   end
 

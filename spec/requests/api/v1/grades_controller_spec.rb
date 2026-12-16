@@ -496,9 +496,7 @@ RSpec.describe 'Grades API', type: :request do
       )
 
       # Reviewer submits a response covering the two scored items
-      reviewer_participant = AssignmentParticipant.create!(
-        user_id: student2.id, parent_id: assignment.id, handle: student2.username
-      )
+      reviewer_participant = participant2
       map = ReviewResponseMap.create!(
         reviewed_object_id: assignment.id,
         reviewer_id: reviewer_participant.id,

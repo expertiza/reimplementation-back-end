@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class CourseTeam < Team
+  # course_id identifies the course whose teams are listed in the CSV.
+  def self.import_destination_model = Course
+
   #Each course team must belong to a course
   belongs_to :course, class_name: 'Course', foreign_key: 'parent_id'
 
