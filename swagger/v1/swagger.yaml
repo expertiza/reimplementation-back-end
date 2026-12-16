@@ -2159,6 +2159,9 @@ paths:
           description: unknown class
     post:
       summary: Import a CSV file
+      description: >-
+        New records are created automatically. For participant imports, instructors
+        and above can add a new username by including the student's name and email.
       tags:
       - Import/Export
       requestBody:
@@ -2181,16 +2184,11 @@ paths:
                   description: JSON array of field keys, required when use_headers is false
                 dup_action:
                   type: string
-                  enum: [SkipRecordAction, UpdateExistingRecordAction]
-                  description: Use one of the duplicate actions listed by the import metadata endpoint.
+                  description: Applies only to existing records. Use an action listed by the import metadata endpoint.
                 validate_only:
                   type: boolean
                   default: false
                   description: Check the file and report problems without saving anything
-                create_missing_users:
-                  type: boolean
-                  default: false
-                  description: Participant rosters only; instructors and above
               required:
               - csv_file
       responses:

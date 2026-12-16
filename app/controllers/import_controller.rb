@@ -15,7 +15,6 @@ class ImportController < ImportExportController
                                                                   action: :import)
     file = params[:csv_file]
     return render_error('csv_file is required') unless file.respond_to?(:read)
-    return unless allow_roster_account_creation?(transfer)
 
     result = transfer.import(
       io: file,
@@ -25,10 +24,8 @@ class ImportController < ImportExportController
       use_headers: bool_param(:use_headers, default: true),
       # For a headerless file, supply field names in column order, e.g. ["username", "email"].
       ordered_fields: parse_ordered_fields,
-      # Skip matching records by default, or update them if this import supports updates.
-      dup_action: params[:dup_action],
-      # Roster imports can create a student account for an unknown username. By default the row gets an error.
-      create_missing_users: bool_param(:create_missing_users, default: false)
+      # New records are created automatically. This choice applies only to duplicates.
+      dup_action: params[:dup_action]
     )
     failed = result.errors.any? && !result.validate_only
     render json: result.to_h.merge(message: message_for(result)), status: failed ? :unprocessable_entity : :ok
@@ -37,20 +34,6 @@ class ImportController < ImportExportController
   end
 
   private
-
-  # Creating accounts is opt-in, only for rosters, and only for instructors and above.
-  def allow_roster_account_creation?(transfer)
-    return true unless bool_param(:create_missing_users, default: false)
-
-    unless transfer.entity.supports_user_creation?
-      render_error("#{params[:class]} imports cannot create users")
-      return false
-    end
-    return true if current_user_has_instructor_privileges?
-
-    render_error('Only instructors can create user accounts', status: :forbidden)
-    false
-  end
 
   def render_error(message, status: :unprocessable_entity)
     render json: { error: message, message: message }, status: status

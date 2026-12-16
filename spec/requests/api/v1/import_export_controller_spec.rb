@@ -42,7 +42,7 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'returns the shape the modals read' do
           get import_path, headers: headers_for(owner)
           expect(response).to have_http_status(:ok)
-          expect(json).to include('mandatory_fields' => ['username'], 'supports_user_creation' => true,
+          expect(json).to include('mandatory_fields' => ['username'],
                                   'external_fields' => %w[name email role parent email_on_review
                                                           email_on_submission institution])
           expect(json['available_actions_on_dup']).to eq(%w[SkipRecordAction UpdateExistingRecordAction])
@@ -65,14 +65,10 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
                             headers: headers_for(user)
         end
 
-        it 'creates new accounts only when create_missing_users is set, and reports them' do
+        it 'automatically creates a student account and adds the new participant' do
           csv = "username,name,email\nbrandnew,Brand New,brandnew@example.com\n"
 
           post_import(owner, csv)
-          expect(response).to have_http_status(:unprocessable_entity)
-          expect(User.find_by(username: 'brandnew')).to be_nil
-
-          post_import(owner, csv, create_missing_users: 'true')
           expect(response).to have_http_status(:ok)
           expect(json).to include('created' => 1, 'users_created' => 1)
           expect(json['message']).to match(/1 new user accounts/)
@@ -82,8 +78,7 @@ RSpec.describe 'Generic CSV import/export (/import/:class, /export/:class)', typ
         it 'only lets instructors create accounts' do
           TaMapping.create!(user_id: ta.id, course_id: course.id)
           scope.update!(course_id: course.id) if scope.is_a?(Assignment) # TA manages it via the course
-          post_import(ta, "username,name,email\nbrandnew,Brand New,brandnew@example.com\n",
-create_missing_users: 'true')
+          post_import(ta, "username,name,email\nbrandnew,Brand New,brandnew@example.com\n")
 
           expect(response).to have_http_status(:forbidden)
           expect(User.find_by(username: 'brandnew')).to be_nil
@@ -131,7 +126,7 @@ create_missing_users: 'true')
           post_import(owner, "username\nalice\nghost\n")
 
           expect(response).to have_http_status(:unprocessable_entity)
-          expect(json['errors']).to contain_exactly(a_hash_including('row' => 3, 'field' => 'username'))
+          expect(json['errors']).to contain_exactly(a_hash_including('row' => 3, 'field' => 'name'))
           expect(json['message']).to match(/nothing was saved.*row 3/)
           expect(enrolled).to be_empty
         end
@@ -239,6 +234,15 @@ create_missing_users: 'true')
 
   describe 'teaching assistants' do
     before { TaMapping.create!(user_id: ta.id, course_id: course.id) }
+
+    it 'can add an existing user to an assignment without creating an account' do
+      assignment.update!(course: course)
+      post '/import/AssignmentParticipant',
+           params: { assignment_id: assignment.id, csv_file: csv_upload("username\nalice\n") },
+           headers: headers_for(ta)
+      expect(response).to have_http_status(:ok)
+      expect(json).to include('created' => 1, 'users_created' => 0)
+    end
 
     it 'may export a course roster but not import into it' do
       post '/export/CourseParticipant', params: { course_id: course.id }, headers: headers_for(ta)

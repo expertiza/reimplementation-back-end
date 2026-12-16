@@ -37,8 +37,6 @@ module DataTransfer
     # By default the same column declarations drive both dialogs.
     def export_fields = import_fields.select(&:exportable)
 
-    def supports_user_creation? = false
-
     # What an import may do with a row that matches an existing record. First is the default.
     def import_duplicate_actions = [DataTransfer::SKIP, DataTransfer::UPDATE]
 
@@ -336,13 +334,11 @@ module DataTransfer
         raise(MissingDestination, "#{entity.import_destination_param} is required and must exist")
     end
 
-    # The import dialog displays required, optional and related-record fields, supported
-    # duplicate actions, and whether a roster may create missing accounts.
+    # The import dialog displays the field groups and choices for existing records.
     def self.import_metadata(entity)
       field_groups(entity.import_fields).merge(
         header_lookup: DataTransfer.header_lookup(entity.import_fields),
-        available_actions_on_dup: entity.import_duplicate_actions,
-        supports_user_creation: entity.supports_user_creation?
+        available_actions_on_dup: entity.import_duplicate_actions
       )
     end
 

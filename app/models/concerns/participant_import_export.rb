@@ -16,9 +16,6 @@ module ParticipantImportExport
       raise NotImplementedError, 'call this on AssignmentParticipant or CourseParticipant'
     end
 
-    # The dialog offers an opt-in "create missing users" checkbox for rosters.
-    def supports_user_creation? = true
-
     def import_fields
       @import_fields ||= [
         *roster_account_fields,
@@ -32,10 +29,10 @@ module ParticipantImportExport
     end
 
     # Add the user to the roster. For an existing participant, apply changes only in update mode.
-    def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, create_missing_users: false, **)
+    def create_from_import(row, destination:, user:, dup_action: DataTransfer::SKIP, **)
       attributes = DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
-      user = find_or_create_user_for_row(row, destination, create_missing_users)
-      participant, created = find_or_add_participant(parent_id: destination.id, user: user)
+      account = find_or_create_user_for_row(row, destination, user)
+      participant, created = find_or_add_participant(parent_id: destination.id, user: account)
       return :skipped unless created || dup_action == DataTransfer::UPDATE
 
       result = update_record!(participant, attributes)
@@ -44,13 +41,13 @@ module ParticipantImportExport
 
     private
 
-    # Reuse an existing account by username. For an unknown username, create a
-    # student account only if "Create missing users" was selected, otherwise report a row error.
-    def find_or_create_user_for_row(row, destination, create_missing)
+    # A username alone identifies an existing account. For a new username, check
+    # permission to import users and create a student account from the row's name and email.
+    def find_or_create_user_for_row(row, destination, importer)
       username = required_value(row, 'username')
       account = User.find_by(username: username)
       return account if account
-      raise DataTransfer::RowError.new("unknown username '#{username}'", field: 'username') unless create_missing
+      raise DataTransfer::NotAllowed unless User.import_allowed?(user: importer)
 
       User.build_imported_account(row, owner: destination.instructor).tap(&:save!)
     end

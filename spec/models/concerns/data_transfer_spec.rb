@@ -3,8 +3,11 @@
 require 'rails_helper'
 
 RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
-  let(:assignment) { create(:assignment) }
-  let(:importer_user) { assignment.instructor }
+  include RolesHelper
+
+  let(:roles) { create_roles_hierarchy }
+  let(:importer_user) { create(:user, role: roles[:instructor]) }
+  let(:assignment) { create(:assignment, instructor: importer_user) }
   let(:transfer) do
     DataTransfer::ImporterExporter.new(entity: AssignmentParticipant, destination: assignment, user: importer_user)
   end
@@ -36,13 +39,13 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
       expect(import("username\nalice\nALICE\n")).to have_attributes(created: 1, skipped: 1)
     end
 
-    it 'reports unknown usernames by row and rolls back the whole batch by default' do
+    it 'reports missing details for a new account and rolls back the file' do
       result = import("username\nalice\nnobody\nbob\n")
 
       expect(result.committed).to be false
       expect(result.created).to eq(0)
       expect(result.errors).to contain_exactly(
-        a_hash_including(row: 3, field: 'username', message: "unknown username 'nobody'")
+        a_hash_including(row: 3, field: 'name', message: 'is required')
       )
       expect(AssignmentParticipant.where(parent_id: assignment.id)).to be_empty
     end
@@ -133,15 +136,14 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
   end
 
   describe 'creating missing users' do
-    let!(:student_role) { Role.find_or_create_by!(name: 'Student') }
     let(:csv) { "username,name,email\nnewbie,New Person,newbie@example.com\nalice,Ignored Name,ignored@example.com\n" }
 
     it 'creates a student account and enrolls it, leaving existing users untouched' do
-      result = import(csv, create_missing_users: true)
+      result = import(csv)
 
       expect(result).to have_attributes(committed: true, created: 2, users_created: 1, errors: [])
       user = User.find_by!(username: 'newbie')
-      expect(user).to have_attributes(name: 'New Person', email: 'newbie@example.com', role: student_role,
+      expect(user).to have_attributes(name: 'New Person', email: 'newbie@example.com', role: roles[:student],
                                       parent_id: assignment.instructor_id)
       expect(user.authenticate('')).to be false
       expect(AssignmentParticipant.where(parent_id: assignment.id, user_id: user.id)).to exist
@@ -149,37 +151,35 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
     end
 
     it 'uses student account defaults when a user CSV is imported as a roster' do
-      result = import("username,name,email,role,password\nnewbie,New Person,new@example.com,Administrator,chosen123\n",
-                      create_missing_users: true)
+      result = import("username,name,email,role,password\nnewbie,New Person,new@example.com,Administrator,chosen123\n")
       expect(result).to have_attributes(committed: true, users_created: 1)
       account = User.find_by!(username: 'newbie')
-      expect(account).to have_attributes(role: student_role, parent_id: assignment.instructor_id)
+      expect(account).to have_attributes(role: roles[:student], parent_id: assignment.instructor_id)
       expect(account.authenticate('chosen123')).to be(false)
     end
 
     it 'is idempotent: a second import creates no users or enrollments' do
-      import(csv, create_missing_users: true)
+      import(csv)
 
-      expect { @again = import(csv, create_missing_users: true) }.not_to change(User, :count)
+      expect { @again = import(csv) }.not_to change(User, :count)
       expect(@again).to have_attributes(created: 0, skipped: 2, users_created: 0)
     end
 
     it 'requires name and email for a new username' do
-      result = import("username,name\nnewbie,New Person\n", create_missing_users: true)
+      result = import("username,name\nnewbie,New Person\n")
 
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
     it 'rejects an email that already belongs to another account' do
-      result = import("username,name,email\nnewbie,New Person,#{alice.email}\n", create_missing_users: true)
+      result = import("username,name,email\nnewbie,New Person,#{alice.email}\n")
 
       expect(result.errors).to contain_exactly(a_hash_including(row: 2, field: 'email'))
     end
 
     it 'reports invalid emails and rolls the whole batch back' do
-      result = import("username,name,email\nnewbie,New Person,newbie@example.com\nother,Other,not-an-email\n",
-create_missing_users: true)
+      result = import("username,name,email\nnewbie,New Person,newbie@example.com\nother,Other,not-an-email\n")
 
       expect(result).to have_attributes(committed: false, users_created: 0)
       expect(User.where(username: %w[newbie other])).to be_empty
@@ -187,24 +187,22 @@ create_missing_users: true)
     end
 
     it 'does not create an account when the row fails after validation (bad permission value)' do
-      result = import("username,name,email,can_submit\nnewbie,New Person,newbie@example.com,maybe\n",
-create_missing_users: true)
+      result = import("username,name,email,can_submit\nnewbie,New Person,newbie@example.com,maybe\n")
 
       expect(result.errors).to contain_exactly(a_hash_including(field: 'can_submit'))
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
     it 'creates nothing on a validation-only run' do
-      result = import(csv, validate_only: true, create_missing_users: true)
+      result = import(csv, validate_only: true)
 
       expect(result).to have_attributes(validate_only: true, users_created: 1, committed: false)
       expect(User.find_by(username: 'newbie')).to be_nil
     end
 
-    it 'does nothing special unless enabled' do
-      result = import(csv)
-
-      expect(result.errors).to contain_exactly(a_hash_including(row: 2, message: "unknown username 'newbie'"))
+    it 'creates missing accounts even when Update is selected for existing participants' do
+      result = import(csv, dup_action: DataTransfer::UPDATE)
+      expect(result).to have_attributes(committed: true, created: 2, users_created: 1)
     end
   end
 
@@ -215,8 +213,7 @@ create_missing_users: true)
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
         external_fields: %w[name email role parent email_on_review email_on_submission institution],
-        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction],
-        supports_user_creation: true
+        available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction]
       )
       export = DataTransfer::ImporterExporter.export_metadata(AssignmentParticipant)
       expect(export).to include(mandatory_fields: ['username'],
