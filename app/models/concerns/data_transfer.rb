@@ -33,7 +33,8 @@ module DataTransfer
     # The first action is the default when a row matches an existing record.
     def import_duplicate_actions = [DataTransfer::SKIP, DataTransfer::UPDATE]
 
-    # Teaching assistants can export course rosters and teams. Editing them by CSV requires an instructor.
+    # Teaching assistants can export course participants and teams.
+    # Only instructors and administrators can import them.
     def import_allowed?(user:, destination: nil)
       return false if destination.is_a?(Course) && user.teaching_assistant?
 
@@ -121,8 +122,7 @@ module DataTransfer
   # The CSV reader cannot process the file.
   class FileError < StandardError; end
 
-  # A CSV column and its accepted headers. An external field comes from an
-  # associated record, such as a participant's email address on User.
+  # An external field comes from another model, such as a participant's email from User.
   Field = Struct.new(:key, :aliases, :required, :exportable, :external, keyword_init: true) do
     def self.build(key, aliases: [], required: false, exportable: true, external: false)
       new(key: key.to_s, aliases: aliases, required: required, exportable: exportable, external: external)

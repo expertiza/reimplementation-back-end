@@ -18,7 +18,7 @@ module QuestionnaireImportExport
       ]
     end
 
-    # Include the caller's questionnaires and, for an authorized course, its instructor's.
+    # Export the user's questionnaires and, if a course is selected, its instructor's questionnaires.
     # The caller can also choose to include public questionnaires from other instructors.
     def records_for_export(user:, course_id: nil, include_public: false, **)
       owners = [user.id]

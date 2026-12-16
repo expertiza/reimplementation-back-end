@@ -67,8 +67,7 @@ module TeamImportExport
       added.positive? || removed
     end
 
-    # Free places before adding members. Keep the team and its submissions
-    # if it is temporarily empty during replacement.
+    # Remove existing members first to avoid exceeding the team size limit.
     def remove_unlisted_members(team, members)
       raise DataTransfer::RowError.new('Replace requires at least one member', field: 'members') if members.empty?
 
@@ -84,7 +83,7 @@ module TeamImportExport
       end
     end
 
-    # Look up the participant here because a user can belong to several courses or assignments.
+    # A team member must be a participant in the same course or assignment.
     def find_participant_by_username(destination, username)
       destination.participants.joins(:user).find_by(users: { username: username }) ||
         raise(DataTransfer::RowError.new("#{username} is not a participant in this #{destination.model_name.singular}",
