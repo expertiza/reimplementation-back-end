@@ -91,7 +91,8 @@ class User < ApplicationRecord
     false
   end
 
-  # Follow just this account's creators. Stop if a parent repeats in older data.
+  # Follow parent_id to see whether this user created the account directly or indirectly.
+  # Stop if older data contains a cycle.
   def recursively_parent_of(user)
     seen = Set.new
     creator = user&.parent
@@ -120,19 +121,15 @@ class User < ApplicationRecord
     true if role.ta?
   end
 
-  # --- What the user may manage, by role hierarchy (used by controllers and CSV import/export) ---
-  #   Administrator and above - the resource's owning instructor is the user or a descendant
-  #   Instructor              - the user owns the resource
-  #   Teaching Assistant      - the user is mapped to the resource's course
-
-  # True when the user's role is +role_name+ or a more powerful one.
+  # Does this user's role include all privileges of the named role?
   def at_least?(role_name)
     role.present? && role.all_privileges_of?(Role.find_by(name: role_name))
   end
 
   def super_admin? = at_least?('Super Administrator')
 
-  # May the user create, read, update or delete +resource+ (an Assignment or a Course)?
+  # Instructors manage their own records. Teaching assistants must be assigned to the course.
+  # Administrators also manage records owned by instructors whose accounts they created directly or indirectly.
   def can_manage?(resource)
     return false unless resource
     return manages_as_admin?(resource) if at_least?('Administrator')
@@ -140,7 +137,7 @@ class User < ApplicationRecord
     manages_as_instructor_or_ta?(resource)
   end
 
-  # Like +can_manage?+, but a super administrator may always transfer data.
+  # Super administrators can import and export across all courses and assignments.
   def can_transfer?(resource)
     super_admin? || can_manage?(resource)
   end
@@ -191,7 +188,6 @@ class User < ApplicationRecord
 
   def manages_as_admin?(resource)
     owner = owner_of(resource)
-    # "descendant": the instructor was created by this admin, or by someone the admin created
     owner.present? && (owner.id == id || recursively_parent_of(owner))
   end
 
@@ -208,10 +204,10 @@ class User < ApplicationRecord
     course.present? && TaMapping.exists?(user_id: id, course_id: course.id)
   end
 
-  # The instructor who owns the resource; an assignment in a course belongs to the course's instructor.
+  # An assignment in a course belongs to the course instructor.
   def owner_of(resource)
     case resource
-    when Assignment then resource.course ? Course.find_by(id: resource.course.id).instructor : resource.instructor
+    when Assignment then resource.course ? resource.course.instructor : resource.instructor
     when Course then resource.instructor
     end
   end

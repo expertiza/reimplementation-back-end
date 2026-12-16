@@ -1,14 +1,12 @@
 # frozen_string_literal: true
 
-# CSV import/export for the topics of one assignment. A topic is matched by its
-# identifier, or by its name when the row has no identifier.
+# Import and export topics for one assignment.
 module ProjectTopicImportExport
   extend ActiveSupport::Concern
   include DataTransfer
 
   class_methods do
-    # The importer uses assignment_id from the request to find the Assignment
-    # whose project topics it will create or update from the CSV.
+    # assignment_id identifies the assignment that owns the topics in this file.
     def import_destination_model = Assignment
 
     def import_fields

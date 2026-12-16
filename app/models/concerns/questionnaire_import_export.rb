@@ -30,16 +30,16 @@ module QuestionnaireImportExport
       end
       visible = where(instructor_id: owners)
       visible = visible.or(where(private: false)) if include_public
-      # Fetch the items together so writing each questionnaire's rows needs no extra query.
+      # Fetch items for all questionnaires together to avoid a query per questionnaire.
       visible.includes(:items).order(:id)
     end
 
-    # A file may contain several questionnaires. The first time a questionnaire
-    # name appears, read its settings. Later rows with that name supply only items.
-    def create_from_import(row, user:, state: {}, dup_action: DataTransfer::SKIP, **)
+    # The first row for each questionnaire sets its options. Later rows with
+    # the same name add or update items on that questionnaire.
+    def create_from_import(row, user:, imported_records: {}, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
       item = Item.import_attributes(row)
-      return save_item(state[name], item, dup_action) if state.key?(name)
+      return save_item(imported_records[name], item, dup_action) if imported_records.key?(name)
 
       questionnaire = find_by(name: name, instructor_id: user.id)
       return :skipped if questionnaire && dup_action != DataTransfer::UPDATE
@@ -47,7 +47,7 @@ module QuestionnaireImportExport
       questionnaire ||= build_questionnaire(row, name, user)
       result = save_imported_record!(questionnaire, questionnaire_attributes(row), dup_action)
       item_result = save_item(questionnaire, item, dup_action)
-      state[name] = questionnaire
+      imported_records[name] = questionnaire
       result == :skipped ? item_result : result
     end
 
@@ -64,9 +64,9 @@ module QuestionnaireImportExport
                            min_item_score: 0, max_item_score: 5)
     end
 
-    # Skip ignores existing questionnaires. For a new one it keeps every item,
-    # even if two have the same sequence number. Update matches items by sequence
-    # number and adds an item when the number is missing or has no match.
+    # Skip ignores existing questionnaires. For a new one, keep every item
+    # even if two items have the same sequence number.
+    # Update matches items by sequence number and adds any without a match.
     def save_item(questionnaire, attributes, dup_action)
       return Item.save_csv_item!(questionnaire, attributes, dup_action) if dup_action == DataTransfer::UPDATE
 
@@ -74,6 +74,7 @@ module QuestionnaireImportExport
       :created
     end
 
+    # Accept both Review and ReviewQuestionnaire, but only for known questionnaire types.
     def normalized_type(raw)
       type = raw.to_s.delete(' ')
       type = "#{type}Questionnaire" if type.present? && !type.end_with?('Questionnaire')
@@ -84,7 +85,8 @@ module QuestionnaireImportExport
     end
   end
 
-  # The items association orders rows by sequence number and ID. Empty questionnaires emit no rows.
+  # Repeat the questionnaire fields for each item, ordered by sequence number and ID.
+  # A questionnaire without items contributes no rows.
   def export_rows(columns:)
     items.map do |item|
       columns.map { |key| ITEM_COLUMNS.include?(key) ? item.public_send(key) : public_send(key) }

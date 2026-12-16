@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
-# CSV import/export for the teams of one assignment or course (AssignmentTeam and CourseTeam each
-# say which). A team's members are the usernames of existing participants, separated by ';'.
+# Each row names a team. Separate usernames in the members column with semicolons.
 module TeamImportExport
   extend ActiveSupport::Concern
   include DataTransfer
@@ -11,8 +10,7 @@ module TeamImportExport
   RENAME = 'ChangeOffendingFieldAction'
 
   class_methods do
-    # Each team subclass identifies where its teams belong. AssignmentTeam uses the assignment
-    # named by assignment_id. CourseTeam uses the course named by course_id.
+    # The team class determines whether the teams belong to a course or an assignment.
     def import_destination_model
       raise NotImplementedError, 'call this on AssignmentTeam or CourseTeam'
     end
@@ -30,9 +28,10 @@ module TeamImportExport
 
     def import_duplicate_actions = [DataTransfer::SKIP, DataTransfer::UPDATE, REPLACE, RENAME]
 
-    # For a matching name in this course or assignment, Skip leaves the team alone
-    # and Update adds members. Replace keeps the team but uses only the listed
-    # participants. Rename creates another team with the next available suffix.
+    # For a matching team name, Skip leaves the team unchanged.
+    # Add Members uses the Update action to add participants while keeping current members.
+    # Replace uses only the listed members and requires at least one.
+    # Rename creates a new team with the next available name, such as Team A (2).
     def create_from_import(row, destination:, dup_action: DataTransfer::SKIP, **)
       name = required_value(row, 'name')
       team = team_for_import(destination, name, dup_action)
@@ -68,8 +67,8 @@ module TeamImportExport
       added.positive? || removed
     end
 
-    # Remove members first to free capacity. Keep the team and its submissions
-    # even if every member is changing. The row transaction protects against failed additions.
+    # Free places before adding members. Keep the team and its submissions
+    # if it is temporarily empty during replacement.
     def remove_unlisted_members(team, members)
       raise DataTransfer::RowError.new('Replace requires at least one member', field: 'members') if members.empty?
 
@@ -85,8 +84,7 @@ module TeamImportExport
       end
     end
 
-    # A username identifies a user account. To join this team, the user must have
-    # a participant record in the same course or assignment, so search its participant list.
+    # Look up the participant here because a user can belong to several courses or assignments.
     def find_participant_by_username(destination, username)
       destination.participants.joins(:user).find_by(users: { username: username }) ||
         raise(DataTransfer::RowError.new("#{username} is not a participant in this #{destination.model_name.singular}",

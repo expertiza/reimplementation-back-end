@@ -788,14 +788,14 @@ RSpec.describe 'Assignments API', type: :request do
         expect(Assignment.find(JSON.parse(response.body)['id']).participants).to be_empty
       end
 
-      it "enrolls the course's participants in the new assignment" do
+      it 'copies course participants to the new assignment' do
         post_with_roster('With Roster')
         expect(response).to have_http_status(:created)
         created = Assignment.find(JSON.parse(response.body)['id'])
         expect(AssignmentParticipant.where(parent_id: created.id).pluck(:user_id)).to eq([student.id])
       end
 
-      it 'rolls back the assignment when enrollment fails' do
+      it 'rolls back the assignment when copying participants fails' do
         allow(AssignmentParticipant).to receive(:find_or_add_participant).and_raise(ActiveRecord::RecordInvalid)
         expect { post_with_roster('Broken Roster') }.not_to change(Assignment, :count)
       end

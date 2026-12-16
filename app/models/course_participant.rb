@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 class CourseParticipant < Participant
-  # The importer looks up the Course using course_id from the request
-  # and enrolls the users listed in the CSV in that course.
+  # course_id identifies the course whose participants are listed in the CSV.
   def self.import_destination_model = Course
 
   belongs_to :user

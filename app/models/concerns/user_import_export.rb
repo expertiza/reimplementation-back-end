@@ -1,13 +1,11 @@
 # frozen_string_literal: true
 
-# CSV import/export for users. New accounts belong to the importing user (their parent) and
-# may only receive a role below the importer's own. Rows for usernames that already exist
-# are skipped, so an import can never change or take over an existing account.
+# Import new user accounts and export accounts linked through parent_id.
 module UserImportExport
   extend ActiveSupport::Concern
   include DataTransfer
 
-  FLAGS = %w[email_on_review email_on_submission email_on_review_of_review copy_of_emails].freeze
+  EMAIL_PREFERENCES = %w[email_on_review email_on_submission email_on_review_of_review copy_of_emails].freeze
 
   class_methods do
     def import_fields
@@ -18,16 +16,15 @@ module UserImportExport
         DataTransfer::Field.build(:role),
         DataTransfer::Field.build(:institution, external: true),
         DataTransfer::Field.build(:password, exportable: false),
-        *FLAGS.map { |f| DataTransfer::Field.build(f) }
+        *EMAIL_PREFERENCES.map { |f| DataTransfer::Field.build(f) }
       ]
     end
 
-    # Users are create-only: updating an existing account could change a more powerful
-    # user's password or role, so an import never touches existing accounts.
+    # Skip existing usernames so an import cannot change anyone's password or role.
     def import_duplicate_actions = [DataTransfer::SKIP]
 
-    # Follow parent_id in the database so the export doesn't build a separate
-    # list of all account IDs in Ruby. UNION visits each account only once.
+    # Follow parent_id to include the user and all accounts they created directly or indirectly.
+    # UNION prevents duplicates if the same account is reached again.
     def records_for_export(user:, **)
       where(<<~SQL, user.id).includes(:role, :institution).order(:id)
         users.id IN (
@@ -46,15 +43,15 @@ module UserImportExport
       return :skipped if exists?(username: username)
 
       account = build_imported_account(row, owner: user, role: role_for(row['role'], user))
-      account.assign_attributes(DataTransfer.attributes_from_row(row, booleans: FLAGS))
+      account.assign_attributes(DataTransfer.attributes_from_row(row, booleans: EMAIL_PREFERENCES))
       account.password = row['password'] if row['password'].present?
       account.institution_id = institution_id_for(row['institution'], user)
       account.save!
       :created
     end
 
-    # Build the student account used by roster imports. Direct account imports can supply
-    # additional settings after role and institution validation.
+    # Both user and participant imports require a name and email for a new account.
+    # Participant imports use the default student role and the instructor's institution.
     def build_imported_account(row, owner:, role: Role.find_by!(name: 'Student'))
       name = required_value(row, 'name')
       email = required_value(row, 'email')

@@ -27,15 +27,14 @@ class Participant < ApplicationRecord
                           handle: default_handle(parent_id, user))
     [participant, true]
   rescue ActiveRecord::RecordNotUnique
-    # A concurrent request enrolled the user first; the unique index rejected ours.
-    winner = find_by(parent_id: parent_id, user_id: user.id)
-    raise unless winner
+    # Another request may have added this participant after the first lookup.
+    existing = find_by(parent_id: parent_id, user_id: user.id)
+    raise unless existing
 
-    [winner, false]
+    [existing, false]
   end
 
-  # The user's preferred handle if set and unused within this assignment/course,
-  # otherwise their username.
+  # Use the username if the preferred handle is blank or already taken here.
   def self.default_handle(parent_id, user)
     desired = user.handle.to_s.strip
     return user.username if desired.empty? || exists?(parent_id: parent_id, handle: desired)

@@ -2147,14 +2147,13 @@ paths:
       schema:
         type: string
         enum: [AssignmentParticipant, CourseParticipant, Team, CourseTeam, ProjectTopic, Questionnaire, User, Item]
-      description: Roster and team transfers require the corresponding assignment_id or course_id. Topics require assignment_id. Items require questionnaire_id.
     get:
       summary: Importable fields for a resource
       tags:
       - Import/Export
       responses:
         '200':
-          description: mandatory_fields, optional_fields, external_fields, available_actions_on_dup
+          description: mandatory_fields, optional_fields, external_fields, header_lookup, available_actions_on_dup
         '404':
           description: unknown class
     post:
@@ -2162,6 +2161,7 @@ paths:
       description: >-
         New records are created automatically. For participant imports, instructors
         and above can add a new username by including the student's name and email.
+        User imports skip existing usernames.
       tags:
       - Import/Export
       requestBody:
@@ -2170,9 +2170,15 @@ paths:
             schema:
               type: object
               properties:
+                assignment_id:
+                  type: integer
+                  description: Required for AssignmentParticipant, Team and ProjectTopic imports
+                course_id:
+                  type: integer
+                  description: Required for CourseParticipant and CourseTeam imports
                 questionnaire_id:
                   type: integer
-                  description: Destination questionnaire for an Item import
+                  description: Required for Item imports
                 csv_file:
                   type: string
                   format: binary
@@ -2193,11 +2199,11 @@ paths:
               - csv_file
       responses:
         '200':
-          description: import (or check) succeeded; counts and message returned
+          description: Import completed or preview returned counts and any row errors
         '403':
-          description: not allowed to import this class or scope
+          description: The user cannot import these records
         '422':
-          description: file or row errors; nothing was saved
+          description: The file or request was invalid and no changes were saved
   "/export/{class}":
     parameters:
     - name: class
@@ -2217,11 +2223,32 @@ paths:
       summary: Export records as CSV
       tags:
       - Import/Export
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                assignment_id:
+                  type: integer
+                  description: Required for AssignmentParticipant, Team and ProjectTopic exports
+                course_id:
+                  type: integer
+                  description: Required for CourseParticipant and CourseTeam. For Questionnaire, also include the course instructor's questionnaires.
+                include_public:
+                  type: boolean
+                  default: false
+                  description: Include public questionnaires from other instructors
+                ordered_fields:
+                  type: string
+                  description: JSON array of column names in CSV order. Omit to export all available fields.
       responses:
         '200':
           description: "{ message, file } where file is the CSV text"
         '403':
-          description: not allowed to export this class or scope
+          description: The user cannot export these records
+        '422':
+          description: Missing or invalid record ID or column selection
 servers:
 - url: http://{defaultHost}
   variables:

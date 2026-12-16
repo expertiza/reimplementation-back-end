@@ -7,8 +7,7 @@ module ItemImport
   include DataTransfer
 
   class_methods do
-    # The importer uses questionnaire_id from the request to find the existing
-    # Questionnaire whose items it will create or update from the CSV.
+    # questionnaire_id identifies the existing questionnaire that receives these items.
     def import_destination_model = Questionnaire
 
     def import_allowed?(user:, destination:)
@@ -35,7 +34,8 @@ module ItemImport
       save_csv_item!(destination, import_attributes(row), dup_action)
     end
 
-    # Rows with a sequence can match an item in this questionnaire. An unnumbered row appends.
+    # Skip or update an item with the same sequence number in this questionnaire.
+    # A row without a sequence number always adds an item.
     def save_csv_item!(questionnaire, attributes, dup_action)
       items = questionnaire.items
       item = attributes[:seq] ? items.find_or_initialize_by(seq: attributes[:seq]) : items.build

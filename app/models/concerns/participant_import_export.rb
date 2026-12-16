@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# A roster is the list of participants in one course or assignment. Import can add
-# users to that list or update participant fields. Export reads the list to produce a CSV.
+# A roster is the list of participants in one course or assignment.
+# Import adds participants or updates their permissions. Export reads the list.
 module ParticipantImportExport
   extend ActiveSupport::Concern
   include DataTransfer
@@ -10,8 +10,7 @@ module ParticipantImportExport
   PERMISSIONS = %w[can_submit can_review can_take_quiz can_mentor].freeze
 
   class_methods do
-    # Each participant subclass identifies which roster to use. AssignmentParticipant uses
-    # the assignment named by assignment_id. CourseParticipant uses the course named by course_id.
+    # The participant class determines whether the roster belongs to a course or an assignment.
     def import_destination_model
       raise NotImplementedError, 'call this on AssignmentParticipant or CourseParticipant'
     end
@@ -28,7 +27,7 @@ module ParticipantImportExport
       where(parent_id: destination.id).includes(user: %i[role parent institution]).order(:id)
     end
 
-    # Add the user to the roster. For an existing participant, apply changes only in update mode.
+    # Update changes the participant's handle or permissions and leaves the user account alone.
     def create_from_import(row, destination:, user:, dup_action: DataTransfer::SKIP, **)
       attributes = DataTransfer.attributes_from_row(row, strings: %w[handle], booleans: PERMISSIONS)
       account = find_or_create_user_for_row(row, destination, user)
@@ -52,7 +51,8 @@ module ParticipantImportExport
       User.build_imported_account(row, owner: destination.instructor).tap(&:save!)
     end
 
-    # Reuse account column names and aliases. Only username is required to add an existing user to the roster.
+    # Copy the field definitions so changing which columns are required here
+    # does not change the requirements for user imports.
     def roster_account_fields
       fields = User.export_fields.index_by(&:key)
       fields['parent'] = DataTransfer::Field.build(:parent)

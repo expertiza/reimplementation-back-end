@@ -2,14 +2,14 @@
 
 require 'rails_helper'
 
-RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
+RSpec.describe 'DataTransfer::CsvImportExport with assignment participants' do
   include RolesHelper
 
   let(:roles) { create_roles_hierarchy }
   let(:importer_user) { create(:user, role: roles[:instructor]) }
   let(:assignment) { create(:assignment, instructor: importer_user) }
   let(:transfer) do
-    DataTransfer::ImporterExporter.new(entity: AssignmentParticipant, destination: assignment, user: importer_user)
+    DataTransfer::CsvImportExport.new(model: AssignmentParticipant, destination: assignment, user: importer_user)
   end
   let!(:alice) { create(:user, username: 'alice') }
   let!(:bob) { create(:user, username: 'bob') }
@@ -208,14 +208,14 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
 
   describe 'metadata' do
     it 'groups fields for the frontend modals' do
-      expect(DataTransfer::ImporterExporter.import_metadata(AssignmentParticipant)).to include(
+      expect(DataTransfer::CsvImportExport.import_metadata(AssignmentParticipant)).to include(
         header_lookup: a_hash_including('user_name' => 'username', 'login' => 'username'),
         mandatory_fields: ['username'],
         optional_fields: %w[handle can_submit can_review can_take_quiz can_mentor],
         external_fields: %w[name email role parent email_on_review email_on_submission institution],
         available_actions_on_dup: %w[SkipRecordAction UpdateExistingRecordAction]
       )
-      export = DataTransfer::ImporterExporter.export_metadata(AssignmentParticipant)
+      export = DataTransfer::CsvImportExport.export_metadata(AssignmentParticipant)
       expect(export).to include(mandatory_fields: ['username'],
                                 external_fields: %w[name email role parent email_on_review
                                                     email_on_submission institution])
@@ -252,8 +252,8 @@ RSpec.describe 'DataTransfer::ImporterExporter with assignment participants' do
     end
 
     it 'round-trips into an empty assignment' do
-      other = DataTransfer::ImporterExporter.new(entity: AssignmentParticipant, destination: create(:assignment),
-                                                 user: importer_user)
+      other = DataTransfer::CsvImportExport.new(model: AssignmentParticipant, destination: create(:assignment),
+                                                user: importer_user)
 
       result = other.import(io: StringIO.new(transfer.export))
       expect(result).to have_attributes(created: 2, ignored_columns: [])

@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 class CourseTeam < Team
-  # The importer uses course_id from the request to find the Course
-  # whose teams are listed in the CSV.
+  # course_id identifies the course whose teams are listed in the CSV.
   def self.import_destination_model = Course
 
   #Each course team must belong to a course

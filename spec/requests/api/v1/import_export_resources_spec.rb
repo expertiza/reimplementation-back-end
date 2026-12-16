@@ -3,8 +3,7 @@
 require 'rails_helper'
 require 'json_web_token'
 
-# Questionnaires, topics and teams go through the same /import/:class and /export/:class
-# endpoints as the rosters; each supplies its own validation.
+# Each model validates its own rows through the shared CSV endpoints.
 RSpec.describe 'CSV import/export for every resource', type: :request do
   include RolesHelper
 
@@ -60,7 +59,7 @@ RSpec.describe 'CSV import/export for every resource', type: :request do
     it 'serves metadata for every supported class' do
       json_keys = %w[mandatory_fields optional_fields external_fields]
       %i[import export].each do |action|
-        DataTransfer::ImporterExporter.entities_for(action).each_key do |name|
+        DataTransfer::CsvImportExport.models_for(action).each_key do |name|
           get "/#{action}/#{name}", headers: headers_for(owner)
           expect(response).to have_http_status(:ok)
           expect(json.keys).to include(*json_keys)

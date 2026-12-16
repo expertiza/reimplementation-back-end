@@ -105,20 +105,13 @@ class Team < ApplicationRecord
     { success: false, error: e.message }
   end
 
-  # Removes a participant from this team.
-  # - Delete the TeamsParticipant join record
-  # - if the participant sent any invitations while being on the team, they all need to be retracted
-  # - Keep an empty team only while a CSV import replaces all its members.
+  # A CSV import can keep the team while it replaces the last member.
   def remove_member(participant, destroy_if_empty: true)
-    # retract all the invitations the participant sent (if any) while being on the this team
     participant.retract_sent_invitations
+    TeamsParticipant.find_by(team_id: id, participant_id: participant.id)&.destroy
 
-    # Remove the join record if it exists
-    tp = TeamsParticipant.find_by(team_id: id, participant_id: participant.id)
-    tp&.destroy
-    
-    # Read the legacy column directly. AssignmentParticipant#team_id follows
-    # the membership we just removed and can now point to a different team.
+    # Read the stored ID directly because AssignmentParticipant#team_id follows
+    # the membership we just removed and may now return a different team.
     participant.update!(team_id: nil) if participant[:team_id] == id
 
     destroy if destroy_if_empty && participants.empty?

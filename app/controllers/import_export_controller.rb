@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-# Shared by ImportController and ExportController: turns the data-transfer errors into HTTP
-# responses and parses the request options both endpoints accept.
+# Parse CSV options and handle errors shared by imports and exports.
 class ImportExportController < ApplicationController
   rescue_from DataTransfer::UnsupportedClass do |e|
-    supported = DataTransfer::ImporterExporter.entities_for(controller_name.to_sym).keys
+    supported = DataTransfer::CsvImportExport.models_for(controller_name.to_sym).keys
     render json: { error: e.message, supported: supported }, status: :not_found
   end
   rescue_from DataTransfer::MissingDestination do |e|
@@ -16,6 +15,11 @@ class ImportExportController < ApplicationController
 
   private
 
+  def csv_transfer(action)
+    DataTransfer::CsvImportExport.for(params[:class], params: params, user: current_user, action: action)
+  end
+
+  # The form sends the column names as a JSON array in CSV order.
   def parse_ordered_fields
     return nil if params[:ordered_fields].blank?
 

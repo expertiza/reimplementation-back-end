@@ -211,17 +211,10 @@ module Authorization
     end
   end
 
-  # Returns true if the current user may create, read, update, or delete the
-  # given resource (an Assignment or a Course), based on the role hierarchy:
-  #   Super Admin  — always yes (handled by all_actions_allowed? before this runs)
-  #   Admin        — yes if the resource's owning instructor is the admin or a descendant
-  #   Instructor   — yes if they own the resource
-  #   TA           — yes if they are mapped to the resource's course
+  # Controllers and CSV imports use the same course and assignment permissions.
   def current_user_can_manage?(resource)
     return false unless user_logged_in?
 
-    # The role rules live on User#can_manage? so models (e.g. CSV import/export permissions)
-    # and controllers share one implementation instead of each keeping a copy.
     current_user.can_manage?(resource)
   end
 

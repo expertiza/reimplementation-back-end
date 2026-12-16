@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 class AssignmentParticipant < Participant
-  # The importer looks up the Assignment using assignment_id from the request
-  # and enrolls the users listed in the CSV in that assignment.
+  # assignment_id identifies the assignment whose participants are listed in the CSV.
   def self.import_destination_model = Assignment
 
   has_many :sent_invitations, class_name: 'Invitation', foreign_key: 'from_id'

@@ -1,10 +1,8 @@
 class AssignmentsController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :not_found
 
-  # Analogous to CoursesController#action_allowed? — both delegate ownership
-  # checks to current_user_can_manage?. The only intentional difference is the
-  # collection-action gate: TAs may create and list assignments (for courses
-  # they are mapped to), whereas only Instructors and above may create courses.
+  # Listing and creating assignments require teaching assistant privileges or higher.
+  # The other actions also check access to the specific assignment.
   def action_allowed?
     return current_user_has_ta_privileges? if action_name.in?(%w[index create])
 

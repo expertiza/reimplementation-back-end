@@ -68,10 +68,7 @@ class ParticipantsController < ApplicationController
       return
     end
     participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    participant.assign_attributes(permissions)
 
     if participant.save
       render json: participant, status: :created
@@ -92,10 +89,7 @@ class ParticipantsController < ApplicationController
     permissions = retrieve_participant_permissions(authorization)
 
     participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    participant.assign_attributes(permissions)
 
     if participant.save
       render json: participant, status: :created
