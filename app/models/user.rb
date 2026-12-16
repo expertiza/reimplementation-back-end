@@ -2,6 +2,7 @@
 
 class User < ApplicationRecord
   has_secure_password
+  normalizes :email, with: ->(email) { email.strip.downcase }
   after_initialize :set_defaults
 
   # username must be lowercase and unique
@@ -15,8 +16,7 @@ class User < ApplicationRecord
   belongs_to :institution, optional: true
   belongs_to :parent, class_name: 'User', optional: true
   has_many :users, foreign_key: 'parent_id', dependent: :nullify
-  has_many :invitations
-  has_many :assignments
+  has_many :assignments, foreign_key: 'instructor_id', inverse_of: :instructor
   has_many :teams_users, dependent: :destroy
   has_many :teams, through: :teams_users
   has_many :participants
@@ -48,6 +48,12 @@ class User < ApplicationRecord
     end
   end
 
+  # Built-in Rails 7.1+ token generator. Token invalidates if password_salt or updated_at changes.
+  # https://api.rubyonrails.org/classes/ActiveRecord/TokenFor/ClassMethods.html
+  generates_token_for :password_reset, expires_in: 15.minutes do
+    password_salt&.last(10) || updated_at.to_s
+  end
+
   # Welcome email to be sent to the user after they sign up
   def welcome_email; end
 
@@ -62,24 +68,13 @@ class User < ApplicationRecord
     user
   end
 
-  # Reset the password for the user
-  def reset_password
-    random_password = SecureRandom.alphanumeric(10)
-    user.password_digest = BCrypt::Password.create(random_password)
-    user.save
-  end
-
   # Get instructor_id of the user, if the user is TA,
   # return the id of the instructor else return the id of the user for superior roles
   def instructor_id
-    case role
-    when Role::INSTRUCTOR, Role::ADMINISTRATOR, Role::SUPER_ADMINISTRATOR
-      id
-    when Role::TEACHING_ASSISTANT
-      my_instructor
-    else
-      raise NotImplementedError, "Unknown role: #{role.name}"
-    end
+    return id if role.instructor? || role.administrator? || role.super_administrator?
+    return parent_id if role.ta?
+
+    raise NotImplementedError, "Unknown role: #{role.name}"
   end
 
   def can_impersonate?(user)

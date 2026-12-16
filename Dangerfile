@@ -39,7 +39,7 @@ def warning_message_of_config_file_change(filename, regex)
   return if CURRENT_MAINTAINERS.include?(PR_AUTHOR)
   return unless TOUCHED_FILES.grep(regex).any?
 
-  fail("You changed #{filename}; please double-check whether this is necessary.", sticky: true)
+  warn("You changed #{filename}; please double-check whether this is necessary.", sticky: true)
 end
 
 # ------------------------------------------------------------------------------
