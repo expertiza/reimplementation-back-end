@@ -1,5 +1,6 @@
 class StudentReviewController < ApplicationController
   include SubmittedContentHelper
+  include ReviewAccess
 
   before_action :set_assignment_and_participant
 
@@ -29,7 +30,7 @@ class StudentReviewController < ApplicationController
       is_dynamic: @assignment.review_assignment_strategy == 'Auto-Selected',
       topics_assigned_by_bidding: @assignment.topics_assigned_by_bidding,
       can_choose_topic_to_review: @assignment.can_choose_topic_to_review,
-      # "Required" is the assignment's target; students may request more, up to the allowed cap.
+      # "num_reviews_required" is the assignment's target; students may request more, up to the allowed cap.
       num_reviews_required: @assignment.num_reviews_required,
       num_review_rounds: @assignment.num_review_rounds,
       can_request_review: ReviewAllocator.new(@assignment).can_accept_more_reviews?(@participant),
@@ -49,7 +50,7 @@ class StudentReviewController < ApplicationController
       return render json: { error: 'No review found with that ID for this assignment.' },
                     status: :not_found
     end
-    unless reviewer_for?(mapping)
+    unless response_owner?(mapping)
       return render json: { error: 'You are not the author of this review.' }, status: :forbidden
     end
 
@@ -72,48 +73,7 @@ class StudentReviewController < ApplicationController
     render json: { current_folder: folder_path, **folder_entries(full_path), hyperlinks: team.hyperlinks }, status: :ok
   end
 
-  # Download one of the reviewee team's uploaded files.
-  # GET /assignments/:assignment_id/student_review/:mapping_id/download
-  def download
-    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
-    unless mapping
-      return render json: { error: 'No review found with that ID for this assignment.' },
-                    status: :not_found
-    end
-    unless reviewer_for?(mapping)
-      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
-    end
-
-    folder_name = params.dig(:current_folder, :name)
-    file_name = params[:download]
-    return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
-    return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
-
-    path = team_file_path(mapping.reviewee, clean_folder(folder_name), file_name)
-    return render json: { error: "File '#{file_name}' does not exist." }, status: :not_found unless path
-
-    # send_file returns immediately, do NOT render after this line
-    send_file(path, disposition: 'inline')
-  end
-
   private
-
-  # Returns true if the current participant is the reviewer for this mapping,
-  # accounting for team-based review where the reviewer is a team rather than an individual.
-  def reviewer_for?(mapping)
-    if mapping.reviewing_is_done_by_teams?
-      team_reviewer?(mapping)
-    else
-      mapping.reviewer_id == @participant.id
-    end
-  end
-
-  # Returns true if the current user belongs to the team that is the reviewer for this mapping.
-  # Invoked when the assignment uses team-based reviews (reviewing_is_done_by_teams?).
-  def team_reviewer?(mapping)
-    mapping.reviewer.is_a?(AssignmentTeam) &&
-      mapping.reviewer.participants.exists?(user_id: current_user.id)
-  end
 
   # Called before every action to load the assignment and verify the current user
   # is a participant; renders 403 and halts the action if they are not.
@@ -133,7 +93,9 @@ class StudentReviewController < ApplicationController
     SignedUpTeam.find_by(team_id: team&.id)&.project_topic
   end
 
-  # One query for the latest submission of every reviewed team, instead of one per review.
+  # Tells each review when its reviewed team last submitted work, which decides whether the list shows
+  # that the submission changed since the review. One query for all the teams; without this each
+  # review would run its own query.
   def preload_submission_times(mappings)
     times = SubmissionRecord.where(assignment_id: @assignment.id, team_id: mappings.map(&:reviewee_id))
                             .group(:team_id).maximum(:updated_at)

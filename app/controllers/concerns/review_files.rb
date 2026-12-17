@@ -8,13 +8,15 @@ module ReviewFiles
   include SubmittedContentHelper
 
   included do
-    before_action :set_review_files_dir, only: %i[files upload_file download_file delete_file]
+    before_action :set_review_files_dir, only: %i[files upload_file delete_file]
   end
 
+  # Lists the files attached to one review, as [{ name, size }] sorted by name. Files the current
+  # user may not see yet (see visible_file?) are left out; a review with no files gives [].
   # GET /responses/files?map_id=:id
   def files
     names = Dir.exist?(@review_dir) ? Dir.children(@review_dir).sort : []
-    names = names.select { |name| visible_file?(File.join(@review_dir, name)) }
+    names = names.select { |name| visible_file?(File.join(@review_dir, name), @map) }
     render json: names.map { |name| { name: name, size: File.size(File.join(@review_dir, name)) } }
   end
 
@@ -32,14 +34,6 @@ module ReviewFiles
     end
   end
 
-  # GET /responses/download_file?map_id=:id&name=:name
-  def download_file
-    path = review_file_path
-    return file_error('File not found.', :not_found) unless path
-
-    send_file path, disposition: 'attachment'
-  end
-
   # DELETE /responses/files?map_id=:id&name=:name
   def delete_file
     locked_change do
@@ -53,8 +47,10 @@ module ReviewFiles
 
   private
 
-  # Runs a file change under the review's row lock, after checking the review is still open.
-  # Submitting takes the same lock, so a submit cannot slip in between the check and the change.
+  # Locking: an upload or delete must never change a review that has been submitted. with_lock opens
+  # a transaction and locks this review's response-map row (SELECT ... FOR UPDATE) until the block
+  # ends. Submitting (ResponsesController#submit) locks the same row, so the two run one after the
+  # other: the "still open?" check and the file change cannot be split by a submit.
   def locked_change
     @map.with_lock do
       refusal = change_refusal(@map)
@@ -107,15 +103,7 @@ module ReviewFiles
   # basename keeps the name inside the review's own folder.
   def review_file_path
     path = File.join(@review_dir, File.basename(params[:name].to_s))
-    path if File.file?(path) && visible_file?(path)
-  end
-
-  # Authors see only files attached before the latest submitted version; newer ones belong to a
-  # review that is being redone. The reviewer and staff see everything.
-  def visible_file?(path)
-    return true if reviewer_side?(@map)
-
-    File.mtime(path) <= (@published_at ||= Response.where(map_id: @map.id, is_submitted: true).maximum(:updated_at))
+    path if File.file?(path)
   end
 
   def file_error(message, status)

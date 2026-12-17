@@ -45,7 +45,7 @@ RSpec.describe 'Review file attachments', type: :request do
     get "/responses/files?map_id=#{map.id}", headers: headers
     expect(JSON.parse(response.body)).to eq([{ 'name' => 'my_notes.txt', 'size' => 5 }])
 
-    get "/responses/download_file?map_id=#{map.id}&name=my_notes.txt", headers: headers
+    get "/download?source=attachment&map_id=#{map.id}&download=my_notes.txt", headers: headers
     expect(response.body).to eq('notes')
 
     delete "/responses/files?map_id=#{map.id}&name=my_notes.txt", headers: headers
@@ -81,7 +81,7 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(response).to have_http_status(:bad_request)
 
     File.write("#{root}/secret.txt", 'x')
-    get "/responses/download_file?map_id=#{map.id}&name=../../secret.txt", headers: headers
+    get "/download?source=attachment&map_id=#{map.id}&download=../../secret.txt", headers: headers
     expect(response).to have_http_status(:not_found)
   end
 
@@ -160,11 +160,25 @@ RSpec.describe 'Review file attachments', type: :request do
 
     get "/responses/files?map_id=#{map.id}", headers: author_headers
     expect(JSON.parse(response.body).map { |f| f['name'] }).to eq(['published.txt'])
-    get "/responses/download_file?map_id=#{map.id}&name=draft.txt", headers: author_headers
+    get "/download?source=attachment&map_id=#{map.id}&download=draft.txt", headers: author_headers
     expect(response).to have_http_status(:not_found)
 
     get "/responses/files?map_id=#{map.id}", headers: headers
     expect(JSON.parse(response.body).map { |f| f['name'] }).to eq(%w[draft.txt published.txt])
+  end
+
+  # A super admin passes the permission check without being staff, so the file check must still answer.
+  it 'lists nothing, without failing, for a super admin when the review was never submitted' do
+    role = Role.find_or_create_by!(name: 'Super Administrator')
+    admin = User.create!(username: 'rf_super', password_digest: 'password', name: 'Super',
+                         email: 'rf_super@example.com', role_id: role.id)
+    upload('a.txt')
+
+    get "/responses/files?map_id=#{map.id}",
+        headers: { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: admin.id })}" }
+
+    expect(response).to have_http_status(:ok)
+    expect(JSON.parse(response.body)).to eq([])
   end
 
   it 'lets an author read the files only once the review is submitted, and never change them' do
@@ -179,7 +193,7 @@ RSpec.describe 'Review file attachments', type: :request do
     expect(response).to have_http_status(:forbidden)
 
     Response.create!(map_id: map.id, is_submitted: true)
-    get "/responses/download_file?map_id=#{map.id}&name=a.txt", headers: author_headers
+    get "/download?source=attachment&map_id=#{map.id}&download=a.txt", headers: author_headers
     expect(response.body).to eq('notes')
 
     delete "/responses/files?map_id=#{map.id}&name=a.txt", headers: author_headers

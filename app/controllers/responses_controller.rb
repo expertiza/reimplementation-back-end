@@ -2,6 +2,7 @@
 
 class ResponsesController < ApplicationController
   include ReviewFiles
+  include ReviewAccess
 
   before_action :set_response, only: [:show, :update, :submit, :unsubmit, :destroy]
 
@@ -14,14 +15,14 @@ class ResponsesController < ApplicationController
       current_user_owns_response?(resp) ||
         current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
-    when 'create', 'form', 'files', 'upload_file', 'download_file', 'delete_file'
+    when 'create', 'form', 'files', 'upload_file', 'delete_file'
       # Quiz/survey maps have no assignment column, so go through the reviewer's assignment.
       # Must be the same id the action loads; only create also accepts response_map_id.
       id = action_name == 'create' ? params[:response_map_id] || params[:map_id] : params[:map_id]
       map = ResponseMap.find_by(id: id)
       return false unless map
 
-      reviewer_side?(map) || (%w[files download_file].include?(action_name) && author_of_reviewed_work?(map))
+      reviewer_or_staff?(map) || (action_name == 'files' && author_of_reviewed_work?(map))
 
     when 'update', 'submit'
       resp = Response.find_by(id: params[:id])
@@ -247,11 +248,6 @@ class ResponsesController < ApplicationController
     parent_admin_for_assignment?(assignment)
   end
 
-  def parent_admin_for_assignment?(assignment)  # TODO: move this to generic parent-admin helper if we find more use cases. mention the admin who created the instructor i
-    instructor = assignment && find_assignment_instructor(assignment)
-    user_logged_in? && current_user_is_a?('Administrator') && instructor && current_user_ancestor_of?(instructor)
-  end
-
   # A saved review is shown with the rubric it was answered on.
   def rubric_for(map, response, round = nil)
     response&.questionnaire_for_answers || map.current_questionnaire(round)
@@ -260,25 +256,6 @@ class ResponsesController < ApplicationController
   # As in legacy, files can be attached only when the rubric has an upload question.
   def takes_files?(rubric)
     rubric.present? && rubric.items.any?(&:upload_file?)
-  end
-
-  # Authors may read a review's attachments once that review has been submitted.
-  def author_of_reviewed_work?(map)
-    team = map.reviewee
-    user_logged_in? && team.is_a?(AssignmentTeam) && team.users.include?(current_user) &&
-      Response.exists?(map_id: map.id, is_submitted: true)
-  end
-
-  # The reviewer, or staff who may act for them.
-  def reviewer_side?(map)
-    assignment = map.reviewer_assignment
-    response_owner?(map) ||
-      (assignment && (current_user_teaching_staff_of_assignment?(assignment.id) ||
-                      parent_admin_for_assignment?(assignment)))
-  end
-
-  def response_owner?(map)
-    user_logged_in? && reviewer_owned_by_current_user?(map.reviewer)
   end
 
   # Controller-level message helper for the human-readable response type used in
@@ -300,14 +277,5 @@ class ResponsesController < ApplicationController
                     .joins(:project_topic)
                     .find_by(project_topics: { assignment_id: assignment.id })
     signup&.project_topic
-  end
-
-  def reviewer_owned_by_current_user?(reviewer)
-    # Response maps point to Participant records, but authorization is based on
-    # the logged-in User. Compare through `reviewer.user_id` rather than the
-    # participant's own id so the actual reviewer can edit/submit their draft.
-    return reviewer.participants.exists?(user_id: current_user.id) if reviewer.is_a?(AssignmentTeam)
-
-    reviewer&.user_id == current_user.id
   end
 end
