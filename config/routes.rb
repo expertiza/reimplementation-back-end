@@ -112,12 +112,12 @@ Rails.application.routes.draw do
         end
       end
 
-      # Student review list and review form
+      # Student review list and the reviewee team's files
       scope '/assignments/:assignment_id' do
         get 'student_review/list', to: 'student_review#list', as: :student_review_list
-        get 'student_review/:mapping_id/form', to: 'student_review#form', as: :student_review_form
-        get 'student_review/:mapping_id/list_submitted_artifacts', to: 'student_review#list_submitted_artifacts', as: :student_review_list_submitted_artifacts
-        get 'student_review/:mapping_id/download', to: 'student_review#download', as: :student_review_download
+        get 'student_quizzes/list', to: 'student_quizzes#list', as: :student_quizzes_list
+        get 'student_review/:mapping_id/list_submitted_artifacts', to: 'student_review#list_submitted_artifacts',
+                                                                   as: :student_review_list_submitted_artifacts
       end
 
       resources :signed_up_teams do
@@ -132,9 +132,11 @@ Rails.application.routes.draw do
         end
       end
 
+      # Every uploaded file is downloaded here; see DownloadsController
+      get 'download', to: 'downloads#show'
+
       resources :submitted_content do
         collection do
-          get    :download
           get    :list_submitted_artifacts
           delete :remove_hyperlink
           post   :submit_file
@@ -240,6 +242,12 @@ Rails.application.routes.draw do
         end
       end
       resources :responses do
+        collection do
+          get :form             # GET /responses/form?map_id=:id
+          get :files            # files attached to reviews, all keyed by ?map_id=
+          post :files, action: :upload_file
+          delete :files, action: :delete_file
+        end
         member do
           patch :submit         # PATCH /responses/:id/submit
           patch :unsubmit       # PATCH /responses/:id/unsubmit

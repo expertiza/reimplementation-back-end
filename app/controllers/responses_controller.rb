@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class ResponsesController < ApplicationController
+  include ReviewFiles
+  include ReviewAccess
+
   before_action :set_response, only: [:show, :update, :submit, :unsubmit, :destroy]
 
   # Authorization: determines if current user can perform the action
@@ -8,33 +11,32 @@ class ResponsesController < ApplicationController
     case action_name
     when 'show'
       resp = Response.find_by(id: params[:id])
-      return false unless resp&.response_map&.assignment
+      return false unless resp&.response_map&.reviewer_assignment
       current_user_owns_response?(resp) ||
-        current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+        current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
-    when 'create'
-      map_id = params[:response_map_id] || params[:map_id]
-      map = ResponseMap.find_by(id: map_id)
-      return false unless map && map.assignment
+    when 'create', 'form', 'files', 'upload_file', 'delete_file'
+      # Quiz/survey maps have no assignment column, so go through the reviewer's assignment.
+      # Must be the same id the action loads; only create also accepts response_map_id.
+      id = action_name == 'create' ? params[:response_map_id] || params[:map_id] : params[:map_id]
+      map = ResponseMap.find_by(id: id)
+      return false unless map
 
-      # Reviewer, teaching staff (instructor/TA), or admin ancestor of instructor
-      response_owner?(map) ||
-        current_user_teaching_staff_of_assignment?(map.assignment.id) ||
-        parent_admin_for_assignment?(map.assignment)
+      reviewer_or_staff?(map) || (action_name == 'files' && author_of_reviewed_work?(map))
 
     when 'update', 'submit'
       resp = Response.find_by(id: params[:id])
-      return false unless resp && resp.response_map&.assignment
+      return false unless resp && resp.response_map&.reviewer_assignment
 
       current_user_owns_response?(resp) ||
-        current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+        current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
 
     when 'unsubmit', 'destroy'
       resp = Response.find_by(id: params[:id])
-      return false unless resp && resp.response_map&.assignment
+      return false unless resp && resp.response_map&.reviewer_assignment
 
-      current_user_teaching_staff_of_assignment?(resp.response_map.assignment.id) ||
+      current_user_teaching_staff_of_assignment?(resp.response_map.reviewer_assignment.id) ||
         parent_admin_for_response?(resp)
 
     else
@@ -57,6 +59,42 @@ class ResponsesController < ApplicationController
     }
   end
 
+  # GET /responses/form?map_id=:id[&response_id=:id]
+  # response_id opens one saved version of the same map, read-only.
+  # Everything the UI needs to render the form for any response map (review, quiz, survey...).
+  def form
+    map = ResponseMap.find_by(id: params[:map_id])
+    return render json: { error: 'ResponseMap not found' }, status: :not_found unless map
+
+    assignment = map.reviewer_assignment
+    reviewee = map.reviewee
+    team = reviewee if reviewee.is_a?(AssignmentTeam)
+    topic = team && SignedUpTeam.find_by(team_id: team.id)&.project_topic
+    if params[:response_id]
+      # Looked up through the map, which is what authorization was checked against.
+      current = map.responses.find_by(id: params[:response_id])
+      return render json: { error: 'Response not found' }, status: :not_found unless current
+    else
+      current = map.current_response
+    end
+    rubric = rubric_for(map, current, params[:response_id] && current.round)
+    render json: {
+      map_id: map.id,
+      label: map.response_map_label,
+      accepts_files: map.is_a?(ReviewResponseMap) && takes_files?(rubric),
+      assignment_id: assignment&.id,
+      assignment_name: assignment&.name,
+      reviewee_name: reviewee.try(:name),
+      topic_name: topic&.topic_name,
+      questionnaire: rubric&.form_json,
+      response: current && {
+        id: current.id, is_submitted: current.is_submitted, additional_comment: current.additional_comment,
+        updated_at: current.updated_at,
+        answers: current.scores.map { |a| a.slice(:id, :item_id, :answer, :comments) }
+      }
+    }
+  end
+
   # POST /responses
   def create
     @response_map = ResponseMap.find_by(id: params[:response_map_id] || params[:map_id])
@@ -65,6 +103,7 @@ class ResponsesController < ApplicationController
     @response = Response.new(
       map_id: @response_map.id,
       is_submitted: false,
+      round: @response_map.new_response_round,
       created_at: Time.current
     )
 
@@ -92,42 +131,11 @@ class ResponsesController < ApplicationController
   # Lock the response and calculate final score
   def submit
     return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
-    if @response.is_submitted?
-      return render json: { error: "#{response_label} has already been submitted" }, status: :unprocessable_entity
-    end
 
-    # Optimistic concurrency: reject if another window saved a draft since the client last loaded.
-    if params[:updated_at].present?
-      client_ts = begin
-        Time.zone.parse(params[:updated_at].to_s)
-      rescue ArgumentError, TypeError
-        nil
-      end
-      if client_ts && @response.updated_at.to_i != client_ts.to_i
-        return render json: { error: 'Your review is out of date. Please refresh and try again.' },
-                      status: :conflict
-      end
-    end
-    response_map = @response.response_map
-    # Check deadline
-    unless DueDate.assignment_open_for?(action: :submission, assignment: response_map&.assignment, topic: reviewee_topic_for(response_map))
-      return render json: { error: "#{response_label} deadline has passed" }, status: :forbidden
-    end
-
-    # Lock response
-    @response.is_submitted = true
-
-    # Calculate score via ScorableHelper
-    total_score = @response.aggregate_questionnaire_score
-
-    if @response.save
-      render json: {
-        message: "#{response_label} submitted and scored successfully",
-        response: @response,
-        total_score: total_score
-      }, status: :ok
-    else
-      render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
+    # Takes the same row lock as review file uploads and deletes, so no file changes during the submit
+    @response.response_map.with_lock do
+      @response.reload
+      submit_locked
     end
   end
 
@@ -160,6 +168,52 @@ class ResponsesController < ApplicationController
 
   private
 
+  # The submit checks and the save, run while the review's row lock is held.
+  def submit_locked
+    if @response.is_submitted?
+      return render json: { error: "#{response_label} has already been submitted" }, status: :unprocessable_entity
+    end
+
+    if @response.without_content?
+      return render json: { error: "Cannot submit a blank #{response_label.downcase}. Answer at least one item." },
+                    status: :unprocessable_entity
+    end
+
+    # Optimistic concurrency: reject if another window saved a draft since the client last loaded.
+    if params[:updated_at].present?
+      client_ts = begin
+        Time.zone.parse(params[:updated_at].to_s)
+      rescue ArgumentError, TypeError
+        nil
+      end
+      if client_ts && @response.updated_at.floor(3) != client_ts.floor(3)
+        return render json: { error: 'Your review is out of date. Please refresh and try again.' },
+                      status: :conflict
+      end
+    end
+    response_map = @response.response_map
+    # Check deadline
+    unless DueDate.assignment_open_for?(action: :submission, assignment: response_map&.reviewer_assignment, topic: reviewee_topic_for(response_map))
+      return render json: { error: "#{response_label} deadline has passed" }, status: :forbidden
+    end
+
+    # Lock response
+    @response.is_submitted = true
+
+    # Calculate score via ScorableHelper
+    total_score = @response.aggregate_questionnaire_score
+
+    if @response.save
+      render json: {
+        message: "#{response_label} submitted and scored successfully",
+        response: @response,
+        total_score: total_score
+      }, status: :ok
+    else
+      render json: { error: @response.errors.full_messages.to_sentence }, status: :unprocessable_entity
+    end
+  end
+
   def set_response
     @response = Response.find_by(id: params[:id])
   end
@@ -190,17 +244,18 @@ class ResponsesController < ApplicationController
   # instructor, which is the rule used to reopen/delete responses and to let an
   # admin act on a response map during creation.
   def parent_admin_for_response?(response) # TODO: move this to generic parent-admin helper if we find more use cases
-    assignment = response&.response_map&.assignment
+    assignment = response&.response_map&.reviewer_assignment
     parent_admin_for_assignment?(assignment)
   end
 
-  def parent_admin_for_assignment?(assignment)  # TODO: move this to generic parent-admin helper if we find more use cases. mention the admin who created the instructor i
-    instructor = assignment && find_assignment_instructor(assignment)
-    user_logged_in? && current_user_is_a?('Administrator') && instructor && current_user_ancestor_of?(instructor)
+  # A saved review is shown with the rubric it was answered on.
+  def rubric_for(map, response, round = nil)
+    response&.questionnaire_for_answers || map.current_questionnaire(round)
   end
 
-  def response_owner?(map)
-    user_logged_in? && reviewer_owned_by_current_user?(map.reviewer)
+  # As in legacy, files can be attached only when the rubric has an upload question.
+  def takes_files?(rubric)
+    rubric.present? && rubric.items.any?(&:upload_file?)
   end
 
   # Controller-level message helper for the human-readable response type used in
@@ -214,7 +269,7 @@ class ResponsesController < ApplicationController
 
   # Keep response-map-to-topic lookup here; deadline comparison belongs on DueDate.
   def reviewee_topic_for(response_map)
-    assignment = response_map&.assignment
+    assignment = response_map&.reviewer_assignment
     reviewee = response_map&.reviewee
     return nil unless assignment && reviewee.respond_to?(:signed_up_teams)
 
@@ -222,12 +277,5 @@ class ResponsesController < ApplicationController
                     .joins(:project_topic)
                     .find_by(project_topics: { assignment_id: assignment.id })
     signup&.project_topic
-  end
-
-  def reviewer_owned_by_current_user?(reviewer)
-    # Response maps point to Participant records, but authorization is based on
-    # the logged-in User. Compare through `reviewer.user_id` rather than the
-    # participant's own id so the actual reviewer can edit/submit their draft.
-    reviewer&.user_id == current_user.id
   end
 end

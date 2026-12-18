@@ -6,7 +6,7 @@ require 'rails_helper'
 RSpec.describe StudentTask, type: :model do
   before(:each) do
     @course     = double(name: "CSC 517")
-    @assignment = double(name: "Final Project", course: @course, id: 1)
+    @assignment = double(name: "Final Project", course: @course, id: 1, require_quiz: true)
     @team       = double(id: 1, hyperlinks: [], has_submissions?: false)
     @user       = double(id: 1, try: nil)
     @participant = double(
@@ -60,6 +60,10 @@ RSpec.describe StudentTask, type: :model do
       expect(student_task.current_stage).to eq("submission")
       expect(student_task.permission_granted).to be @participant.permission_granted
       expect(student_task.participant).to be @participant
+    end
+
+    it "carries the assignment's require_quiz flag" do
+      expect(StudentTask.create_from_participant(@participant).require_quiz).to be true
     end
   end
 
@@ -123,9 +127,9 @@ RSpec.describe StudentTask, type: :model do
       course_a = double(name: "AAA Course")
       course_b = double(name: "BBB Course")
 
-      assignment_a1 = double(name: "Alpha", course: course_a, id: 10)
-      assignment_a2 = double(name: "Beta",  course: course_a, id: 11)
-      assignment_b1 = double(name: "Alpha", course: course_b, id: 12)
+      assignment_a1 = double(name: "Alpha", course: course_a, id: 10, require_quiz: false)
+      assignment_a2 = double(name: "Beta",  course: course_a, id: 11, require_quiz: false)
+      assignment_b1 = double(name: "Alpha", course: course_b, id: 12, require_quiz: false)
 
       deadline_near = Time.parse("2025-01-01")
       deadline_far  = Time.parse("2025-06-01")

@@ -1,5 +1,6 @@
 class StudentReviewController < ApplicationController
   include SubmittedContentHelper
+  include ReviewAccess
 
   before_action :set_assignment_and_participant
 
@@ -13,7 +14,8 @@ class StudentReviewController < ApplicationController
     reviewer_id = reviewer_id_for(@participant)
     mappings    = ReviewResponseMap
                   .where(reviewer_id: reviewer_id, reviewed_object_id: @assignment.id)
-                  .includes(:responses, :reviewee)
+                  .includes(:responses, :reviewee).to_a
+    preload_submission_times(mappings)
     # Shuffle calibration reviews so they appear at unpredictable positions
     # in the list, preventing students from identifying them by position.
     mappings = mappings.sort_by { rand } if @assignment.is_calibrated?
@@ -28,37 +30,14 @@ class StudentReviewController < ApplicationController
       is_dynamic: @assignment.review_assignment_strategy == 'Auto-Selected',
       topics_assigned_by_bidding: @assignment.topics_assigned_by_bidding,
       can_choose_topic_to_review: @assignment.can_choose_topic_to_review,
+      # "num_reviews_required" is the assignment's target; students may request more, up to the allowed cap.
+      num_reviews_required: @assignment.num_reviews_required,
+      num_review_rounds: @assignment.num_review_rounds,
+      can_request_review: ReviewAllocator.new(@assignment).can_accept_more_reviews?(@participant),
       num_reviews_total: review_list.size,
       num_reviews_completed: completed,
       num_reviews_in_progress: in_progress,
       reviews: review_list
-    }
-  end
-
-  # Return the questionnaire and any answers that have been saved for this review.
-  # GET /assignments/:assignment_id/student_review/:mapping_id/form
-  def form
-    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
-    unless mapping
-      return render json: { error: 'No review found with that ID for this assignment.' },
-                    status: :not_found
-    end
-    unless reviewer_for?(mapping)
-      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
-    end
-
-    reviewee        = mapping.reviewee
-    latest_response = mapping.responses.includes(:scores).max_by(&:id)
-    topic           = reviewee.is_a?(AssignmentTeam) ? SignedUpTeam.find_by(team_id: reviewee.id)&.project_topic : nil
-
-    render json: {
-      assignment_id: @assignment.id,
-      assignment_name: @assignment.name,
-      mapping_id: mapping.id,
-      reviewee_team_name: reviewee.try(:name),
-      topic_name: topic&.topic_name,
-      questionnaire: serialize_questionnaire(@assignment),
-      response: serialize_response(latest_response)
     }
   end
 
@@ -71,7 +50,7 @@ class StudentReviewController < ApplicationController
       return render json: { error: 'No review found with that ID for this assignment.' },
                     status: :not_found
     end
-    unless reviewer_for?(mapping)
+    unless response_owner?(mapping)
       return render json: { error: 'You are not the author of this review.' }, status: :forbidden
     end
 
@@ -94,86 +73,7 @@ class StudentReviewController < ApplicationController
     render json: { current_folder: folder_path, **folder_entries(full_path), hyperlinks: team.hyperlinks }, status: :ok
   end
 
-  # Download one of the reviewee team's uploaded files.
-  # GET /assignments/:assignment_id/student_review/:mapping_id/download
-  def download
-    mapping = ReviewResponseMap.find_by(id: params[:mapping_id], reviewed_object_id: @assignment.id)
-    unless mapping
-      return render json: { error: 'No review found with that ID for this assignment.' },
-                    status: :not_found
-    end
-    unless reviewer_for?(mapping)
-      return render json: { error: 'You are not the author of this review.' }, status: :forbidden
-    end
-
-    folder_name = params.dig(:current_folder, :name)
-    file_name = params[:download]
-    return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
-    return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
-
-    path = team_file_path(mapping.reviewee, clean_folder(folder_name), file_name)
-    return render json: { error: "File '#{file_name}' does not exist." }, status: :not_found unless path
-
-    # send_file returns immediately, do NOT render after this line
-    send_file(path, disposition: 'inline')
-  end
-
   private
-
-  # Returns true if the current participant is the reviewer for this mapping,
-  # accounting for team-based review where the reviewer is a team rather than an individual.
-  def reviewer_for?(mapping)
-    if mapping.reviewing_is_done_by_teams?
-      team_reviewer?(mapping)
-    else
-      mapping.reviewer_id == @participant.id
-    end
-  end
-
-  # Returns true if the current user belongs to the team that is the reviewer for this mapping.
-  # Invoked when the assignment uses team-based reviews (reviewing_is_done_by_teams?).
-  def team_reviewer?(mapping)
-    mapping.reviewer.is_a?(AssignmentTeam) &&
-      mapping.reviewer.participants.exists?(user_id: current_user.id)
-  end
-
-  # Finds the active questionnaire for the assignment (current round first,
-  # then unscoped, then first) and returns a serialized hash for the API response.
-  def serialize_questionnaire(assignment)
-    current_round = DueDate.current_round_number_for(assignment)
-    aq = assignment.assignment_questionnaires.find_by(used_in_round: current_round) if current_round.positive?
-    aq ||= assignment.assignment_questionnaires.find_by(used_in_round: nil)
-    aq ||= assignment.assignment_questionnaires.first
-    q = aq&.questionnaire
-    return nil unless q
-
-    {
-      id: q.id,
-      name: q.name,
-      min_item_score: q.min_item_score,
-      max_item_score: q.max_item_score,
-      items: q.items.order(:seq).map do |item|
-        { id: item.id, txt: item.txt, item_type: item.item_type,
-          weight: item.weight, seq: item.seq }
-      end
-    }
-  end
-
-  # Serializes a Response record into a hash for the API response, including its answers.
-  # Returns nil if no response exists yet.
-  def serialize_response(response)
-    return nil unless response
-
-    {
-      id: response.id,
-      is_submitted: response.is_submitted,
-      additional_comment: response.additional_comment,
-      updated_at: response.updated_at,
-      answers: response.scores.map do |a|
-        { id: a.id, item_id: a.item_id, answer: a.answer, comments: a.comments }
-      end
-    }
-  end
 
   # Called before every action to load the assignment and verify the current user
   # is a participant; renders 403 and halts the action if they are not.
@@ -189,17 +89,24 @@ class StudentReviewController < ApplicationController
     @assignment.is_review_done_by_teams ? participant.team&.id || participant.id : participant.id
   end
 
-  # Returns 'completed', 'in_progress', or 'not_started' based on the most recent response for the mapping.
-  def review_status(map)
-    last_response = map.responses.max_by(&:id)
-    return 'not_started' unless last_response
+  def topic_of(team)
+    SignedUpTeam.find_by(team_id: team&.id)&.project_topic
+  end
 
-    last_response.is_submitted ? 'completed' : 'in_progress'
+  # Finds the time of the latest submission of every reviewed team, in one query, and gives it to each
+  # review. A review needs that time to tell whether its team resubmitted after the review was
+  # submitted, which means the review must be redone (ReviewResponseMap#outdated?). Without this,
+  # each review would run its own query.
+  def preload_submission_times(mappings)
+    times = SubmissionRecord.where(assignment_id: @assignment.id, team_id: mappings.map(&:reviewee_id))
+                            .group(:team_id).maximum(:updated_at)
+    mappings.each { |map| map.latest_submission_times = times }
   end
 
   # Serializes a ReviewResponseMap into the shape returned by the list endpoint.
   def serialize_mapping(map)
-    topic = SignedUpTeam.find_by(team_id: map.reviewee&.id)&.project_topic
+    topic = topic_of(map.reviewee)
+    current = map.current_response # once per review; the fields below all derive from it
 
     {
       mapping_id: map.id,
@@ -207,8 +114,18 @@ class StudentReviewController < ApplicationController
       reviewee_team_name: map.reviewee&.name,
       topic_id: topic&.id,
       topic_name: topic&.topic_name,
-      status: review_status(map),
-      submission_updated: map.has_submission_been_updated?
+      status: map.status(current),
+      # Round the action link opens: the review being worked on, else the one about to start.
+      round: current&.round || map.new_response_round,
+      submission_updated: map.has_submission_been_updated?,
+      previous_versions: previous_versions(map, current)
     }
+  end
+
+  # Submitted responses other than the one being worked on, newest first.
+  def previous_versions(map, current)
+    (map.responses.select(&:is_submitted) - [current])
+      .sort_by(&:id).reverse
+      .map { |r| { response_id: r.id, round: r.round, updated_at: r.updated_at } }
   end
 end

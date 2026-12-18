@@ -71,6 +71,23 @@ RSpec.describe 'StudentReview API', type: :request do
           expect(data['num_reviews_completed']).to eq(0)
           expect(data['num_reviews_in_progress']).to eq(0)
           expect(data['reviews']).to eq([])
+          expect(data['can_request_review']).to be true
+        end
+      end
+
+      response '200', 'reports the required count and stops offering reviews at the allowed cap' do
+        let(:assignment_id) { assignment.id }
+
+        before do
+          assignment.update!(num_reviews_required: 2, num_reviews_allowed: 1)
+          ReviewResponseMap.create!(reviewer_id: participant.id, reviewee_id: reviewee_team.id,
+                                    reviewed_object_id: assignment.id)
+        end
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['num_reviews_required']).to eq(2)
+          expect(data['can_request_review']).to be false
         end
       end
 
@@ -121,6 +138,54 @@ RSpec.describe 'StudentReview API', type: :request do
           expect(data['num_reviews_in_progress']).to eq(0)
           review = data['reviews'].first
           expect(review['status']).to eq('completed')
+        end
+      end
+
+      response '200', 'asks for resubmissions once for all reviews, not once per review' do
+        let(:assignment_id) { assignment.id }
+        let(:submission_queries) { [] }
+
+        before do
+          # An open review stage, so each submitted review is checked for resubmissions
+          AssignmentDueDate.create!(parent: assignment, deadline_type_id: ExpertizaConstants::DeadlineTypes::REVIEW,
+                                    round: 1, due_at: 1.week.from_now, submission_allowed_id: 1, review_allowed_id: 3)
+          extra_teams = Array.new(2) { |i| AssignmentTeam.create!(name: "Extra #{i}", parent_id: assignment.id) }
+          [reviewee_team, *extra_teams].each do |team|
+            map = ReviewResponseMap.create!(reviewer_id: participant.id, reviewee_id: team.id,
+                                            reviewed_object_id: assignment.id)
+            Response.create!(map_id: map.id, is_submitted: true, round: 1)
+          end
+          @subscription = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+            submission_queries << payload[:sql] if payload[:sql].include?('`submission_records`')
+          end
+        end
+
+        after { ActiveSupport::Notifications.unsubscribe(@subscription) }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['reviews'].size).to eq(3)
+          expect(submission_queries.size).to eq(1)
+        end
+      end
+
+      response '200', 'lists earlier submitted versions' do
+        let(:assignment_id) { assignment.id }
+
+        let!(:mapping) do
+          ReviewResponseMap.create!(
+            reviewer_id: participant.id,
+            reviewee_id: reviewee_team.id,
+            reviewed_object_id: assignment.id
+          )
+        end
+
+        let!(:older) { Response.create!(map_id: mapping.id, is_submitted: true, round: 1) }
+        let!(:latest) { Response.create!(map_id: mapping.id, is_submitted: true, round: 1) }
+
+        run_test! do |response|
+          data = JSON.parse(response.body)
+          expect(data['reviews'].first['round']).to eq(1)
+          expect(data['reviews'].first['previous_versions'].map { |v| v['response_id'] }).to eq([older.id])
         end
       end
 
@@ -184,179 +249,6 @@ RSpec.describe 'StudentReview API', type: :request do
   end
 
   # -------------------------------------------------------------------------
-  # GET /assignments/:assignment_id/student_review/:mapping_id/form
-  # -------------------------------------------------------------------------
-  path '/assignments/{assignment_id}/student_review/{mapping_id}/form' do
-    get 'Review form data for a specific mapping' do
-      tags 'StudentReview'
-      produces 'application/json'
-      parameter name: :assignment_id, in: :path,   type: :integer, required: true
-      parameter name: :mapping_id,    in: :path,   type: :integer, required: true
-      parameter name: 'Authorization', in: :header, type: :string
-
-      let!(:questionnaire) do
-        ReviewQuestionnaire.create!(
-          name: 'Peer Review Rubric',
-          instructor_id: instructor.id,
-          private: false,
-          min_item_score: 0,
-          max_item_score: 5
-        )
-      end
-
-      let!(:criterion_item) do
-        Item.create!(
-          questionnaire: questionnaire,
-          txt: 'Is the problem statement clear?',
-          item_type: 'Criterion',
-          seq: 0,
-          weight: 1,
-          break_before: true
-        )
-      end
-
-      let!(:assignment_questionnaire) do
-        AssignmentQuestionnaire.create!(
-          assignment_id: assignment.id,
-          questionnaire_id: questionnaire.id,
-          questionnaire_weight: 1.0,
-          used_in_round: nil,
-          dropdown: false
-        )
-      end
-
-      let!(:mapping) do
-        ReviewResponseMap.create!(
-          reviewer_id: participant.id,
-          reviewee_id: reviewee_team.id,
-          reviewed_object_id: assignment.id
-        )
-      end
-
-      response '200', 'returns questionnaire and mapping info when no response exists yet' do
-        let(:assignment_id) { assignment.id }
-        let(:mapping_id)    { mapping.id }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['assignment_id']).to eq(assignment.id)
-          expect(data['assignment_name']).to eq(assignment.name)
-          expect(data['mapping_id']).to eq(mapping.id)
-          expect(data['reviewee_team_name']).to eq(reviewee_team.name)
-          expect(data['questionnaire']).not_to be_nil
-          expect(data['questionnaire']['name']).to eq('Peer Review Rubric')
-          expect(data['questionnaire']['items'].size).to eq(1)
-          expect(data['response']).to be_nil
-        end
-      end
-
-      response '200', 'returns existing submitted response with answers' do
-        let(:assignment_id) { assignment.id }
-        let(:mapping_id)    { mapping.id }
-
-        let!(:existing_response) do
-          Response.create!(
-            map_id: mapping.id,
-            is_submitted: true,
-            round: 1,
-            additional_comment: 'Solid work overall.'
-          )
-        end
-
-        let!(:answer) do
-          Answer.create!(
-            response_id: existing_response.id,
-            item_id: criterion_item.id,
-            answer: 4,
-            comments: 'Well-explained problem statement.'
-          )
-        end
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['response']).not_to be_nil
-          expect(data['response']['is_submitted']).to be true
-          expect(data['response']['additional_comment']).to eq('Solid work overall.')
-          expect(data['response']['updated_at']).not_to be_nil
-          answers = data['response']['answers']
-          expect(answers.size).to eq(1)
-          expect(answers.first['item_id']).to eq(criterion_item.id)
-          expect(answers.first['answer']).to eq(4)
-          expect(answers.first['comments']).to eq('Well-explained problem statement.')
-        end
-      end
-
-      response '404', 'mapping not found for this assignment' do
-        let(:assignment_id) { assignment.id }
-        let(:mapping_id)    { 99_999 }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['error']).to eq('No review found with that ID for this assignment.')
-        end
-      end
-
-      response '403', 'student who is not the reviewer cannot access the form' do
-        let!(:other_student) do
-          User.create!(
-            username: 'sr_form_other',
-            password_digest: 'password',
-            role_id: @roles[:student].id,
-            name: 'Other Student',
-            email: 'sr_form_other@example.com'
-          )
-        end
-        let!(:other_participant) do
-          AssignmentParticipant.create!(
-            user_id: other_student.id, parent_id: assignment.id, handle: other_student.username
-          )
-        end
-        let(:token)         { JsonWebToken.encode({ id: other_student.id }) }
-        let(:Authorization) { "Bearer #{token}" }
-        let(:assignment_id) { assignment.id }
-        let(:mapping_id)    { mapping.id }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['error']).to eq('You are not the author of this review.')
-        end
-      end
-
-      response '403', 'non-participant cannot access the form' do
-        let!(:outsider) do
-          User.create!(
-            username: 'sr_outsider',
-            password_digest: 'password',
-            role_id: @roles[:student].id,
-            name: 'Outsider',
-            email: 'sr_outsider@example.com'
-          )
-        end
-        let(:token)         { JsonWebToken.encode({ id: outsider.id }) }
-        let(:Authorization) { "Bearer #{token}" }
-        let(:assignment_id) { assignment.id }
-        let(:mapping_id)    { mapping.id }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['error']).to eq('You are not a participant in this assignment.')
-        end
-      end
-
-      response '401', 'missing token returns Not Authorized' do
-        let(:Authorization) { 'Bearer ' }
-        let(:assignment_id)   { assignment.id }
-        let(:mapping_id)      { 1 }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data['error']).to eq('Not Authorized')
-        end
-      end
-    end
-  end
-
-  # -------------------------------------------------------------------------
   # GET /assignments/:assignment_id/student_review/:mapping_id/list_submitted_artifacts
   # -------------------------------------------------------------------------
   path '/assignments/{assignment_id}/student_review/{mapping_id}/list_submitted_artifacts' do
@@ -378,7 +270,7 @@ RSpec.describe 'StudentReview API', type: :request do
       let(:assignment_id) { assignment.id }
       let(:mapping_id)    { mapping.id }
       let(:'folder[name]') { '/' }
-      let(:upload_dir)    { Dir.mktmpdir }
+      let(:upload_dir) { Dir.mktmpdir }
 
       before do
         reviewee_team.update!(directory_num: 0, submitted_hyperlinks: ['https://example.com/work'].to_yaml)
@@ -448,121 +340,6 @@ RSpec.describe 'StudentReview API', type: :request do
         run_test! do |response|
           data = JSON.parse(response.body)
           expect(data['error']).to eq('You are not the author of this review.')
-        end
-      end
-    end
-  end
-
-  # -------------------------------------------------------------------------
-  # GET /assignments/:assignment_id/student_review/:mapping_id/download
-  # -------------------------------------------------------------------------
-  path '/assignments/{assignment_id}/student_review/{mapping_id}/download' do
-    get "Download one of the reviewee team's uploaded files" do
-      tags 'StudentReview'
-      produces 'application/octet-stream'
-      parameter name: :assignment_id, in: :path, type: :integer, required: true
-      parameter name: :mapping_id, in: :path, type: :integer, required: true
-      parameter name: 'current_folder[name]', in: :query, type: :string
-      parameter name: :download, in: :query, type: :string, required: true
-      parameter name: 'Authorization', in: :header, type: :string
-
-      let!(:mapping) do
-        ReviewResponseMap.create!(
-          reviewer_id: participant.id,
-          reviewee_id: reviewee_team.id,
-          reviewed_object_id: assignment.id
-        )
-      end
-      let(:assignment_id) { assignment.id }
-      let(:mapping_id)    { mapping.id }
-      let(:'current_folder[name]') { '/' }
-      let(:download) { 'report.txt' }
-      # The reviewee team's folder sits next to another team's folder, like on the server
-      let(:assignment_dir) { Dir.mktmpdir }
-      let(:team_dir) { File.join(assignment_dir, '0') }
-
-      before do
-        reviewee_team.update!(directory_num: 0)
-        allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(team_dir)
-        FileUtils.mkdir_p(File.join(team_dir, 'docs'))
-        File.write(File.join(team_dir, 'report.txt'), 'reviewee work')
-        FileUtils.mkdir_p(File.join(assignment_dir, '1'))
-        File.write(File.join(assignment_dir, '1', 'secret.txt'), 'other team')
-      end
-
-      after { FileUtils.remove_entry(assignment_dir) if Dir.exist?(assignment_dir) }
-
-      response '200', "sends the reviewee team's file" do
-        run_test! do |response|
-          expect(response.body).to eq('reviewee work')
-        end
-      end
-
-      response '400', 'folder name missing' do
-        let(:'current_folder[name]') { '' }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
-        end
-      end
-
-      response '400', 'file name missing' do
-        let(:download) { '' }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eq('File name is required.')
-        end
-      end
-
-      response '404', 'file does not exist' do
-        let(:download) { 'missing.txt' }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eq("File 'missing.txt' does not exist.")
-        end
-      end
-
-      response '404', 'a folder cannot be downloaded' do
-        let(:download) { 'docs' }
-
-        run_test!
-      end
-
-      response '404', "cannot reach another team's file with ../" do
-        let(:download) { '../1/secret.txt' }
-
-        run_test! do |response|
-          expect(response.body).not_to include('other team')
-        end
-      end
-
-      response '404', 'mapping not found for this assignment' do
-        let(:mapping_id) { 99_999 }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eq('No review found with that ID for this assignment.')
-        end
-      end
-
-      response '403', "student who is not the reviewer cannot download the reviewee's files" do
-        let!(:other_student) do
-          User.create!(
-            username: 'sr_download_other',
-            password_digest: 'password',
-            role_id: @roles[:student].id,
-            name: 'Other Student',
-            email: 'sr_download_other@example.com'
-          )
-        end
-        let!(:other_participant) do
-          AssignmentParticipant.create!(
-            user_id: other_student.id, parent_id: assignment.id, handle: other_student.username
-          )
-        end
-        let(:token) { JsonWebToken.encode({ id: other_student.id }) }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eq('You are not the author of this review.')
         end
       end
     end

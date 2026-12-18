@@ -82,20 +82,26 @@ class AssignmentParticipant < Participant
     timeline = []
 
     DueDate.fetch_due_dates(assignment).each do |due_date|
+      label = "#{due_date.deadline_name.to_s.humanize} deadline"
       timeline << {
         'id'    => nil,
-        'name'  => due_date.round && due_date.round > 1 ? "#{due_date.deadline_name} deadline (round #{due_date.round})" : "#{due_date.deadline_name} deadline",
+        'name'  => due_date.round && due_date.round > 1 ? "#{label} (round #{due_date.round})" : label,
         'date'  => due_date.due_at.iso8601,
         'type'  => due_date.deadline_type_id,
         'round' => due_date.round
       }
     end
 
-    ReviewResponseMap.where(reviewer_id: id).find_each do |map|
-      Response.where(map_id: map.id, is_submitted: true).order(updated_at: :desc).each do |response|
+    begun_review_maps.find_each do |map|
+      current_id = nil # looked up once, and only if the map has a draft
+      # Every review the participant has begun, submitted or not (as in legacy)
+      Response.where(map_id: map.id).order(updated_at: :desc).each do |response|
         timeline << {
-          'id'    => response.id,
-          'name'  => "Round #{response.round} peer review",
+          'id' => response.id,
+          'map_id' => map.id,
+          'name' => "Round #{response.round} peer review",
+          # The draft still being written opens for editing; anything else opens read-only
+          'editable' => !response.is_submitted && response.id == (current_id ||= map.current_response&.id || 0),
           'date'  => response.updated_at.iso8601,
           'type'  => ExpertizaConstants::DeadlineTypes::REVIEW,
           'round' => response.round
@@ -108,7 +114,8 @@ class AssignmentParticipant < Participant
       next if response.nil?
 
       timeline << {
-        'id'    => response.id,
+        'id' => response.id,
+        'map_id' => map.id,
         'name'  => 'Author feedback',
         'date'  => response.updated_at.iso8601,
         'type'  => nil,
@@ -117,5 +124,14 @@ class AssignmentParticipant < Participant
     end
 
     timeline.sort_by { |item| item['date'] }
+  end
+
+  private
+
+  # reviewer_id is a participant id, or a team id on team-reviewed maps; the two can collide.
+  def begun_review_maps
+    maps = ReviewResponseMap.where(reviewer_id: id, reviewing_is_done_by_teams: [false, nil])
+    own_team = team
+    own_team ? maps.or(ReviewResponseMap.where(reviewer_id: own_team.id, reviewing_is_done_by_teams: true)) : maps
   end
 end

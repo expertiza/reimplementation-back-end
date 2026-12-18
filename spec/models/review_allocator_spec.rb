@@ -53,6 +53,11 @@ RSpec.describe ReviewAllocator, type: :model do
       expect(allocator.can_accept_more_reviews?(reviewer)).to be true
     end
 
+    it 'treats 0 as no limit, which is what the edit page saves when the limit is off' do
+      assignment.update!(num_reviews_allowed: 0)
+      expect(allocator.can_accept_more_reviews?(reviewer)).to be true
+    end
+
     it 'returns true when reviewer is under the cap' do
       expect(allocator.can_accept_more_reviews?(reviewer)).to be true
     end

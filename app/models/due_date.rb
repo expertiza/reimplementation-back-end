@@ -112,6 +112,11 @@ class DueDate < ApplicationRecord
     0
   end
 
+  # Rows saved before the name was filled in have it blank, so derive it from the type.
+  def deadline_name
+    super.presence || ExpertizaConstants::DeadlineTypes::NAMES[deadline_type_id]
+  end
+
   private
 
   def set_deadline_name
