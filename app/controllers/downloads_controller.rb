@@ -51,7 +51,9 @@ class DownloadsController < ApplicationController
       parent_admin_for_assignment?(participant.assignment)
   end
 
-  # A file in the submitting team's folder, or nil. team_file_path rejects names that leave it.
+  # The path of the named file in the submitting team's folder, or nil if there is no such file.
+  # A file name or folder that points outside the team's folder (for example "../x") counts as no
+  # such file; team_file_path (SubmittedContentHelper) makes that check.
   def submission_path(file_name)
     team = params[:source] == 'submission' ? participant&.team : review_map&.reviewee
     return unless team.is_a?(AssignmentTeam)
@@ -59,8 +61,9 @@ class DownloadsController < ApplicationController
     team_file_path(team, clean_folder(params.dig(:current_folder, :name) || '/'), file_name)
   end
 
-  # A file attached to the review, or nil if there is none the current user may see.
-  # basename keeps the name inside the review's own folder.
+  # The path of the attached file named file_name, or nil if the review has no such file or the
+  # current user may not see it yet (see visible_file?). File.basename drops any folder part of the
+  # name, so only files in the review's own folder can match.
   def attachment_path(file_name)
     team = review_map&.reviewee
     return unless team.is_a?(AssignmentTeam)

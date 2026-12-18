@@ -8,8 +8,9 @@ class ReviewResponseMap < ResponseMap
     reviewing_is_done_by_teams? ? AssignmentTeam.find_by(id: reviewer_id) : super
   end
 
-  # Latest SubmissionRecord time per reviewee team ({ team_id => time }). The list sets it once for
-  # all its maps, so outdated? needs no query per map; without it each map asks the database.
+  # The latest submission time of each reviewed team, as { team_id => time }. The review list fills
+  # this in for all its reviews at once, so outdated? does not query the database once per review.
+  # When it is not set, outdated? looks the time up itself.
   attr_accessor :latest_submission_times
 
   # Current round's questionnaire, then unscoped, then first.

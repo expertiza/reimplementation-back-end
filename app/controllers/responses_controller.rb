@@ -132,7 +132,7 @@ class ResponsesController < ApplicationController
   def submit
     return render json: { error: "#{response_label} not found" }, status: :not_found unless @response
 
-    # Under the map's row lock, which review file uploads and deletes also take
+    # Takes the same row lock as review file uploads and deletes, so no file changes during the submit
     @response.response_map.with_lock do
       @response.reload
       submit_locked

@@ -100,7 +100,8 @@ module ReviewFiles
     'This review form does not ask for files.' if request.post? && !takes_files?(rubric_for(map, current))
   end
 
-  # basename keeps the name inside the review's own folder.
+  # The path of the attached file named in params[:name], or nil if this review has no such file.
+  # File.basename drops any folder part of the name, so only files in the review's own folder can match.
   def review_file_path
     path = File.join(@review_dir, File.basename(params[:name].to_s))
     path if File.file?(path)
