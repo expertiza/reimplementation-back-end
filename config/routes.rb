@@ -43,6 +43,7 @@ Rails.application.routes.draw do
         end
         member do
           get :calibration_submissions
+          get :submissions
         end
       end
 

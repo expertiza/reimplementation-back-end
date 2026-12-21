@@ -1,4 +1,6 @@
 class AssignmentsController < ApplicationController
+  include SubmittedContentHelper
+
   rescue_from ActiveRecord::RecordNotFound, with: :not_found
 
   # Analogous to CoursesController#action_allowed? — both delegate ownership
@@ -119,6 +121,33 @@ class AssignmentsController < ApplicationController
         participant_name: member_names,
         review_status: review_status,
         submitted_content: { hyperlinks: hyperlinks, files: files }
+      }
+    end
+
+    render json: payload, status: :ok
+  end
+
+  # GET /assignments/:id/submissions
+  # Every team in the assignment with its topic, members and what it has submitted:
+  # hyperlinks, and the files and folders currently in the team's top folder.
+  def submissions
+    assignment = Assignment.find(params[:id])
+    teams = AssignmentTeam.where(parent_id: assignment.id)
+                          .includes(participants: :user, signed_up_teams: :project_topic)
+
+    payload = teams.map do |team|
+      folder_path = team_folder_path(team, '/')
+      # Same files/folders shape as list_submitted_artifacts
+      entries = folder_path && File.directory?(folder_path) ? folder_entries(folder_path) : { files: [], folders: [] }
+
+      {
+        id: team.id,
+        name: team.name,
+        topic: submission_topic(team),
+        members: team.participants.filter_map { |p| p.user && { username: p.user.username, name: p.user.name } },
+        hyperlinks: safe_hyperlinks(team),
+        files: entries[:files],
+        folders: entries[:folders]
       }
     end
 
@@ -399,6 +428,13 @@ class AssignmentsController < ApplicationController
     return 'in_progress' if calibration_map.responses.exists?
 
     'not_started'
+  end
+
+  # The topic the team holds (not one it is waitlisted for), or nil
+  def submission_topic(team)
+    signup = team.signed_up_teams.find { |sut| !sut.is_waitlisted }
+    topic = signup&.project_topic
+    topic && { id: topic.id, identifier: topic.topic_identifier, name: topic.topic_name }
   end
 
   def safe_hyperlinks(team)

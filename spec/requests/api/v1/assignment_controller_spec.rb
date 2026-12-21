@@ -843,6 +843,94 @@ RSpec.describe 'Assignments API', type: :request do
   end
 
   # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions' do
+    def get_submissions(id)
+      get "/assignments/#{id}/submissions", headers: { 'Authorization' => Authorization() }
+    end
+
+    let(:upload_dir) { Dir.mktmpdir }
+
+    after { FileUtils.remove_entry(upload_dir) if Dir.exist?(upload_dir) }
+
+    # No teams means an empty list, not an error
+    it 'returns 200 with an empty array when there are no teams' do
+      get_submissions(assignment.id)
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
+    # One row per team with its topic, members, hyperlinks and the files and folders in its top folder
+    it 'returns each team with its topic, members, hyperlinks and files' do
+      team = AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id, directory_num: 0,
+                                    submitted_hyperlinks: ['https://example.com/work'].to_yaml)
+      member = AssignmentParticipant.create!(parent_id: assignment.id, user_id: prof.id, handle: 'prof_handle')
+      TeamsParticipant.create!(team_id: team.id, participant_id: member.id, user_id: prof.id)
+      topic = ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'Caching', topic_identifier: 'E1')
+      SignedUpTeam.create!(team_id: team.id, project_topic_id: topic.id, is_waitlisted: false)
+      allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(upload_dir)
+      File.write(File.join(upload_dir, 'report.txt'), 'content')
+      FileUtils.mkdir_p(File.join(upload_dir, 'docs'))
+
+      get_submissions(assignment.id)
+      expect(response).to have_http_status(:ok)
+      row = JSON.parse(response.body).first
+      expect(row['id']).to eq(team.id)
+      expect(row['name']).to eq('Team Alpha')
+      expect(row['topic']).to eq('id' => topic.id, 'identifier' => 'E1', 'name' => 'Caching')
+      expect(row['members']).to eq([{ 'username' => 'profa', 'name' => 'Prof A' }])
+      expect(row['hyperlinks']).to eq(['https://example.com/work'])
+      expect(row['files'].map { |f| f['name'] }).to eq(['report.txt'])
+      expect(row['folders'].map { |f| f['name'] }).to eq(['docs'])
+    end
+
+    # A team that is only waitlisted for a topic does not hold it
+    it 'returns a nil topic when the team is only waitlisted' do
+      team = AssignmentTeam.create!(name: 'Team Beta', parent_id: assignment.id)
+      topic = ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'Caching', topic_identifier: 'E1')
+      SignedUpTeam.create!(team_id: team.id, project_topic_id: topic.id, is_waitlisted: true)
+
+      get_submissions(assignment.id)
+      expect(JSON.parse(response.body).first['topic']).to be_nil
+    end
+
+    # A team that never uploaded has no directory number; listing must not assign one
+    it 'returns no files or folders and leaves directory_num unset when the team has not uploaded' do
+      team = AssignmentTeam.create!(name: 'Team Gamma', parent_id: assignment.id)
+
+      get_submissions(assignment.id)
+      row = JSON.parse(response.body).first
+      expect(row['files']).to eq([])
+      expect(row['folders']).to eq([])
+      expect(team.reload.directory_num).to be_nil
+    end
+
+    # Teams of other assignments are not listed
+    it 'leaves out teams from other assignments' do
+      AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id)
+
+      get_submissions(assignment.id)
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
+    # Unknown assignment id
+    it 'returns 404 when the assignment does not exist' do
+      get_submissions(999)
+      expect(response).to have_http_status(:not_found)
+    end
+
+    # Students cannot manage the assignment, so they cannot see every team's work
+    it 'returns 403 for a student' do
+      student = User.create!(username: 'subs_student', password_digest: 'password', role_id: @roles[:student].id,
+                             name: 'Student', email: 'subs_student@example.com')
+      get "/assignments/#{assignment.id}/submissions",
+          headers: { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: student.id })}" }
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  # -------------------------------------------------------------------------
   # GET /assignments/:assignment_id/varying_rubrics_by_round
   # -------------------------------------------------------------------------
   describe 'GET /assignments/:assignment_id/varying_rubrics_by_round' do
