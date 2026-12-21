@@ -1,6 +1,69 @@
 class ParticipantsController < ApplicationController
   include ParticipantsHelper
 
+  # Participants are managed by the teaching staff of their assignment or course.
+  # A user may also read their own participant records and timeline.
+  def action_allowed?
+    case action_name
+    when 'teammates' then true # scoped to current_user by the action
+    when 'list_user_participants' then params[:user_id].to_i == current_user.id || current_user_has_ta_privileges?
+    when 'list_assignment_participants', 'add', 'copy_from_course', 'copy_to_course' then staff_of?(Assignment.find_by(id: params[:assignment_id]))
+    when 'list_course_participants', 'add_to_course' then staff_of?(Course.find_by(id: params[:course_id]))
+    when 'show', 'timeline', 'update_authorization', 'destroy' then participant_allowed?
+    else false
+    end
+  end
+
+  # Lists a course's participants with their user, role and parent.
+  # GET /participants/course/:course_id
+  def list_course_participants
+    course = find_course
+    return unless course
+
+    render json: course.participants.order(:id).as_json(include: { user: { include: %i[role parent] } }), status: :ok
+  end
+
+  # Adds a user (user_id) to a course roster; adding the same user twice is rejected.
+  # POST /participants/course/:course_id
+  def add_to_course
+    course = find_course
+    return unless course
+
+    user = find_user
+    return unless user
+
+    if course.participants.exists?(user_id: user.id)
+      return render json: { error: "The user #{user.username} is already a participant." }, status: :unprocessable_entity
+    end
+
+    participant = CourseParticipant.new(parent_id: course.id, user_id: user.id)
+    participant.set_handle
+    if participant.persisted?
+      render json: participant, status: :created
+    else
+      render json: participant.errors, status: :unprocessable_entity
+    end
+  end
+
+  # Adds course participants who are not yet in the assignment, keeping their authorization.
+  # POST /participants/assignment/:assignment_id/copy_from_course
+  def copy_from_course
+    copy_participants do |assignment|
+      [assignment.course.participants, ->(user) { assignment.add_participant(user.id) }]
+    end
+  end
+
+  # Adds assignment participants who are not yet in the course, keeping their authorization.
+  # POST /participants/assignment/:assignment_id/copy_to_course
+  def copy_to_course
+    copy_participants do |assignment|
+      add = lambda do |user|
+        CourseParticipant.new(parent_id: assignment.course_id, user_id: user.id).tap(&:set_handle)
+      end
+      [assignment.participants, add]
+    end
+  end
+
   # Return a list of participants for a given user
   # params - user_id
   # GET /participants/user/:user_id
@@ -122,6 +185,9 @@ class ParticipantsController < ApplicationController
     else
       render json: participant.errors, status: :unprocessable_entity
     end
+  rescue ActiveRecord::InvalidForeignKey
+    render json: { error: 'This participant is on a team or has invitations, so cannot be removed.' },
+           status: :unprocessable_entity
   end
 
   # Returns all teammates grouped by course for the current user.
@@ -167,6 +233,48 @@ class ParticipantsController < ApplicationController
     participants.order(:id)
   end
 
+  # Copies whoever is missing on the other side, keeping their authorization and permissions.
+  # The block returns the source participants and a lambda that creates the copy for a user.
+  def copy_participants
+    assignment = find_assignment
+    return unless assignment
+
+    unless assignment.course
+      return render json: { error: 'This assignment is not part of a course.' }, status: :unprocessable_entity
+    end
+
+    source, add = yield(assignment)
+    target = action_name == 'copy_from_course' ? assignment.participants : assignment.course.participants
+    missing = source.where.not(user_id: target.map(&:user_id)).includes(:user).to_a
+
+    Participant.transaction do
+      missing.each do |from|
+        add.call(from.user).update!(from.slice(:authorization, :can_submit, :can_review, :can_take_quiz, :can_mentor))
+      end
+    end
+    render json: { message: "#{missing.size} participant(s) copied." }, status: :ok
+  end
+
+  # Whether the current user may act on the participant in the request: the participant themselves
+  # (show and timeline only) or the staff of its course or assignment. A missing record passes so
+  # the action can answer 404.
+  def participant_allowed?
+    participant = Participant.find_by(id: params[:id])
+    return true unless participant # let the action render 404
+    return true if %w[show timeline].include?(action_name) && participant.user_id == current_user.id
+
+    staff_of?(participant.is_a?(CourseParticipant) ? participant.course : participant.assignment)
+  end
+
+  # True if the current user manages the given assignment or course, or TAs its course.
+  # nil passes so that the action can render its own 404
+  def staff_of?(record)
+    return true unless record
+
+    course = record.is_a?(Course) ? record : record.course
+    current_user_can_manage?(record) || current_user_TAs_course?(course)
+  end
+
   # Finds a user based on the user_id parameter
   # Returns the user if found
   def find_user
@@ -185,6 +293,13 @@ class ParticipantsController < ApplicationController
     assignment
   end
 
+  # Finds a course from the course_id parameter; renders 404 and returns nil when missing.
+  def find_course
+    course = Course.find_by(id: params[:course_id])
+    render json: { error: 'Course not found' }, status: :not_found unless course
+    course
+  end
+
   # Finds a participant based on the id parameter
   # Returns the participant if found
   def find_participant
@@ -197,7 +312,7 @@ class ParticipantsController < ApplicationController
   # Validates that the authorization parameter is present and is one of the following valid authorizations: reader, reviewer, submitter, mentor
   # Returns the authorization if valid
   def validate_authorization
-    valid_authorizations = %w[reader reviewer submitter mentor]
+    valid_authorizations = %w[participant reader reviewer submitter mentor]
     authorization = params[:authorization]
     authorization = authorization.downcase if authorization.present?
 
@@ -207,7 +322,7 @@ class ParticipantsController < ApplicationController
     end
 
     unless valid_authorizations.include?(authorization)
-      render json: { error: 'authorization not valid. Valid authorizations are: Reader, Reviewer, Submitter, Mentor' },
+      render json: { error: 'authorization not valid. Valid authorizations are: Participant, Reader, Reviewer, Submitter, Mentor' },
              status: :unprocessable_entity
       return
     end
