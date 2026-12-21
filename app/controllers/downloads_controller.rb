@@ -61,9 +61,11 @@ class DownloadsController < ApplicationController
     team_file_path(team, clean_folder(params.dig(:current_folder, :name) || '/'), file_name)
   end
 
-  # The path of the attached file named file_name, or nil if the review has no such file or the
-  # current user may not see it yet (see visible_file?). File.basename drops any folder part of the
-  # name, so only files in the review's own folder can match.
+  # Returns the path of the attached file named file_name, or nil. The result is nil when either
+  # (1) the review has no file with that name, or (2) the file was saved after the review's latest
+  # submitted version and the current user is one of the authors, who may not see such files.
+  # Only the file's base name is used, so a name containing folders cannot reach outside the
+  # review's own folder.
   def attachment_path(file_name)
     team = review_map&.reviewee
     return unless team.is_a?(AssignmentTeam)

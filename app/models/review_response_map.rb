@@ -8,8 +8,9 @@ class ReviewResponseMap < ResponseMap
     reviewing_is_done_by_teams? ? AssignmentTeam.find_by(id: reviewer_id) : super
   end
 
-  # The latest submission time of each reviewed team, as { team_id => time }. The review list fills
-  # this in for all its reviews at once, so outdated? does not query the database once per review.
+  # The latest submission time of each reviewed team, as { team_id => time }. The method that
+  # populates the review list (StudentReviewController#preload_submission_times) fills this in for all
+  # its reviews at once, so outdated? does not query the database once per review.
   # When it is not set, outdated? looks the time up itself.
   attr_accessor :latest_submission_times
 
