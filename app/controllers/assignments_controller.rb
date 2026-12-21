@@ -172,6 +172,30 @@ class AssignmentsController < ApplicationController
     send_file(path, disposition: 'inline')
   end
 
+  # GET /assignments/:id/submissions/:team_id/history
+  # The team's submission records, oldest first, like the History page in the old Expertiza.
+  # File records store the full server path, so only the file name is sent.
+  def submission_history
+    team = AssignmentTeam.find_by(id: params[:team_id], parent_id: params[:id])
+    return render json: { error: 'No team found with that ID for this assignment.' }, status: :not_found unless team
+
+    records = SubmissionRecord.where(assignment_id: team.parent_id, team_id: team.id).order(:created_at, :id)
+
+    render json: {
+      team: { id: team.id, name: team.name },
+      records: records.map do |record|
+        {
+          id: record.id,
+          operation: record.operation,
+          record_type: record.record_type,
+          user: record.user,
+          content: record.record_type == 'file' ? File.basename(record.content.to_s) : record.content,
+          created_at: record.created_at
+        }
+      end
+    }, status: :ok
+  end
+
   def not_found
     render json: { error: 'Assignment not found' }, status: :not_found
   end

@@ -1006,6 +1006,70 @@ RSpec.describe 'Assignments API', type: :request do
   end
 
   # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions/:team_id/history
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions/:team_id/history' do
+    def get_history(team_id, token: Authorization())
+      get "/assignments/#{assignment.id}/submissions/#{team_id}/history", headers: { 'Authorization' => token }
+    end
+
+    let!(:team) { AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id) }
+
+    def add_record(operation, record_type, content, created_at, team_id: team.id)
+      SubmissionRecord.create!(operation:, record_type:, content:, user: 'student2', team_id:,
+                               assignment_id: assignment.id, created_at:)
+    end
+
+    # Records come back oldest first with the team's id and name for the page heading
+    it "returns the team's records oldest first" do
+      add_record('Remove Hyperlink', 'hyperlink', 'https://example.com/work', 1.hour.ago)
+      add_record('Submit Hyperlink', 'hyperlink', 'https://example.com/work', 2.hours.ago)
+
+      get_history(team.id)
+      expect(response).to have_http_status(:ok)
+      data = JSON.parse(response.body)
+      expect(data['team']).to eq('id' => team.id, 'name' => 'Team Alpha')
+      expect(data['records'].map { |r| r['operation'] }).to eq(['Submit Hyperlink', 'Remove Hyperlink'])
+      expect(data['records'].first).to include('record_type' => 'hyperlink', 'user' => 'student2',
+                                               'content' => 'https://example.com/work')
+    end
+
+    # File records store the full server path; only the file name is sent
+    it 'sends only the file name for file records' do
+      add_record('Submit File', 'file', '/app/pg_data/profa/assignment/0/report.pdf', 1.hour.ago)
+
+      get_history(team.id)
+      expect(JSON.parse(response.body)['records'].first['content']).to eq('report.pdf')
+    end
+
+    # Another team's records, even in the same assignment, are not included
+    it "leaves out other teams' records" do
+      other_team = AssignmentTeam.create!(name: 'Team Beta', parent_id: assignment.id)
+      add_record('Submit Hyperlink', 'hyperlink', 'https://example.com/other', 1.hour.ago, team_id: other_team.id)
+
+      get_history(team.id)
+      expect(JSON.parse(response.body)['records']).to eq([])
+    end
+
+    # The team must belong to the assignment in the URL
+    it 'returns 404 for a team of another assignment' do
+      other_team = AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id)
+      get "/assignments/#{assignment.id}/submissions/#{other_team.id}/history",
+          headers: { 'Authorization' => Authorization() }
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq('No team found with that ID for this assignment.')
+    end
+
+    # Students cannot manage the assignment, so they cannot see a team's history
+    it 'returns 403 for a student' do
+      student = User.create!(username: 'history_student', password_digest: 'password', role_id: @roles[:student].id,
+                             name: 'Student', email: 'history_student@example.com')
+      get_history(team.id, token: "Bearer #{JsonWebToken.encode({ id: student.id })}")
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  # -------------------------------------------------------------------------
   # GET /assignments/:assignment_id/varying_rubrics_by_round
   # -------------------------------------------------------------------------
   describe 'GET /assignments/:assignment_id/varying_rubrics_by_round' do
