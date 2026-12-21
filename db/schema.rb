@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_10_000001) do
   create_table "account_requests", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "username"
     t.string "full_name"
@@ -115,6 +115,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.boolean "bidding_for_reviews_enabled", default: false
     t.boolean "topics_assigned_by_bidding", default: false
     t.boolean "reviewing_is_done_by_teams", default: false
+    t.integer "max_outstanding_reviews", default: 2, null: false
     t.index ["course_id"], name: "index_assignments_on_course_id"
     t.index ["instructor_id"], name: "index_assignments_on_instructor_id"
   end
@@ -264,7 +265,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_12_000001) do
     t.string "topic"
     t.string "current_stage"
     t.datetime "stage_deadline"
-    t.boolean "can_take_quiz"
+    t.boolean "can_take_quiz", default: true
     t.boolean "can_mentor"
     t.string "authorization"
     t.integer "parent_id", null: false

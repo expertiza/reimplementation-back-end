@@ -108,6 +108,27 @@ RSpec.describe AssignmentTeam, type: :model do
     end
   end
 
+  describe '.team' do
+    let(:user) { create_student('team_lookup') }
+    let(:participant) { AssignmentParticipant.create!(user_id: user.id, parent_id: assignment.id, handle: user.username) }
+
+    it 'finds the participant\'s team for the assignment, ignoring course teams they also belong to' do
+      course_team = CourseTeam.create!(name: 'course team', parent_id: course.id)
+      TeamsParticipant.create!(team_id: course_team.id, participant_id: participant.id, user_id: user.id)
+      TeamsParticipant.create!(team_id: assignment_team.id, participant_id: participant.id, user_id: user.id)
+
+      expect(AssignmentTeam.team(participant)).to eq(assignment_team)
+    end
+
+    it 'is nil when the user has only a course team, or no team' do
+      course_team = CourseTeam.create!(name: 'course team', parent_id: course.id)
+      TeamsParticipant.create!(team_id: course_team.id, participant_id: participant.id, user_id: user.id)
+
+      expect(AssignmentTeam.team(participant)).to be_nil
+      expect(AssignmentTeam.team(nil)).to be_nil
+    end
+  end
+
   describe 'associations' do
     it { should belong_to(:assignment) }
     it { should have_many(:teams_participants).dependent(:destroy) }

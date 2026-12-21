@@ -17,11 +17,8 @@ class ItemsController < ApplicationController
   def show
     @item = Item.find(params[:id])
 
-    # Choose the correct strategy based on item type
-    strategy = get_strategy_for_item(@item)
-
-    # Render the item using the strategy
-    @rendered_item = strategy.render(@item)
+    # An upload item has no options to render; every other type goes through its strategy
+    @rendered_item = @item.upload_file? ? '' : get_strategy_for_item(@item).render(@item)
 
     render json: { item: @item, rendered_item: @rendered_item }, status: :ok
   rescue ActiveRecord::RecordNotFound

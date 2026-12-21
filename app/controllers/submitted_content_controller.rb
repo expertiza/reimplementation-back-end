@@ -6,8 +6,8 @@ class SubmittedContentController < ApplicationController
   MAX_FILE_SIZE_MB = 5
 
   before_action :set_submission_record, only: [:show]
-  before_action :set_participant, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_submitted_artifacts]
-  before_action :ensure_participant_team, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :download, :list_submitted_artifacts]
+  before_action :set_participant, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :list_submitted_artifacts]
+  before_action :ensure_participant_team, only: [:submit_hyperlink, :remove_hyperlink, :submit_file, :folder_action, :list_submitted_artifacts]
 
   # GET /submitted_content
   # Retrieves all submission records from the database
@@ -197,46 +197,6 @@ class SubmittedContentController < ApplicationController
       # No valid action specified, return error
       render_error('No folder action specified. Valid actions: delete, rename, move, copy, create. Provide one in the "faction" parameter.', :bad_request)
     end
-  end
-
-  # GET /submitted_content/download
-  # Validates and streams a file for download
-  def download
-    # Extract folder name and file name from params
-    folder_name_param = params.dig(:current_folder, :name)
-    file_name = params[:download]
-
-    # Validate that folder name was provided
-    if folder_name_param.blank?
-      return render_error('Folder name is required. Please provide a folder path in the "current_folder[name]" parameter.', :bad_request)
-    # Validate that file name was provided
-    elsif file_name.blank?
-      return render_error('File name is required. Please specify the file to download in the "download" parameter.', :bad_request)
-    end
-
-    # Get the team and ensure it has a directory
-    team = participant_team
-    team.set_team_directory_num
-
-    # Sanitize the folder name to prevent directory traversal attacks
-    folder_name = clean_folder(folder_name_param)
-
-    # Build the full path to the requested file using team path
-    base_path = team.path.to_s
-    full_path = folder_name == '/' ? base_path : File.join(base_path, folder_name)
-    path = File.join(full_path, file_name)
-
-    # Check if the path is a directory (cannot download directories)
-    if File.directory?(path)
-      return render_error('Cannot download a directory. Please specify a file path, not a folder path.', :bad_request)
-    # Check if the file exists
-    elsif !File.exist?(path)
-      return render_error("File '#{file_name}' does not exist in the specified folder. Please verify the file name and path.", :not_found)
-    end
-
-    # Stream the file to the client (disposition: 'inline' displays in browser if possible)
-    # Note: send_file returns immediately, do NOT render after this line
-    send_file(path, disposition: 'inline')
   end
 
   # GET /submitted_content/list_submitted_artifacts

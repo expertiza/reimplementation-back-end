@@ -85,6 +85,22 @@ RSpec.describe 'ReviewMappings Request Review API', type: :request do
         end
       end
 
+      response '422', 'returns error when outstanding review limit reached' do
+        before do
+          assignment.update!(max_outstanding_reviews: 1)
+          team = AssignmentTeam.create!(name: 'Outstanding Team', parent_id: assignment.id)
+          ReviewResponseMap.create!(reviewer_id: participant.id, reviewee_id: team.id,
+                                    reviewed_object_id: assignment.id)
+        end
+
+        let(:assignment_id) { assignment.id }
+        let(:body)          { {} }
+
+        run_test! do |response|
+          expect(JSON.parse(response.body)['error']).to include('at most 1 unfinished review at')
+        end
+      end
+
       response '403', 'non-participant cannot request review' do
         let!(:other_student) do
           User.create!(username: 'rrv_other', password_digest: 'password',

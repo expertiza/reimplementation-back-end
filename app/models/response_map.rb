@@ -30,6 +30,36 @@ class ResponseMap < ApplicationRecord
     Questionnaire.find_by(id: reviewed_object_id)
   end
 
+  # 'completed', 'in_progress' or 'not_started', from the most recent response.
+  # The response the reviewer is working on; nil when none exists or the latest one is outdated,
+  # which is when a new version has to be started.
+  def current_response
+    latest = responses.max_by(&:id)
+    latest unless latest && outdated?(latest)
+  end
+
+  # Only peer reviews are redone (see ReviewResponseMap).
+  def outdated?(_response)
+    false
+  end
+
+  # Round to record on a new response; nil for maps without rounds.
+  def new_response_round
+    nil
+  end
+
+  def status(last = current_response)
+    return 'not_started' unless last
+
+    last.is_submitted ? 'completed' : 'in_progress'
+  end
+
+  # Questionnaire the reviewer fills in for this map. Subclasses whose
+  # reviewed_object_id is not a questionnaire id override this.
+  def current_questionnaire(_round = nil)
+    questionnaire
+  end
+
   # Returns the assignment that this map's reviewer belongs to.
   def reviewer_assignment
     reviewer&.assignment

@@ -981,79 +981,6 @@ RSpec.describe 'Submitted Content API', type: :request do
     end
   end
 
-  path '/submitted_content/download' do
-    get('download file') do
-      tags 'SubmittedContent'
-      produces 'application/octet-stream'
-      parameter name: 'current_folder[name]', in: :query, type: :string, required: true
-      parameter name: :download, in: :query, type: :string, required: true
-      parameter name: :id, in: :query, type: :string, required: true
-
-      before do
-        # Ensure participant and team are created before the test runs
-        participant
-        team
-        teams_participant
-      end
-
-      response(400, 'folder name is nil') do
-        let(:'current_folder[name]') { '' }
-        let(:download) { 'test.txt' }
-        let(:id) { participant.id }
-
-        run_test! do
-          parsed = json
-          expect(parsed['error']).to include('Folder name is required')
-        end
-      end
-
-      response(400, 'file name is nil') do
-        let(:id) { participant.id }
-        let(:'current_folder[name]') { '/test' }
-        let(:download) { '' }
-
-        run_test! do
-          parsed = json
-          expect(parsed['error']).to include('File name is required')
-        end
-      end
-
-      response(400, 'cannot send whole folder') do
-        let(:id) { participant.id }
-        let(:'current_folder[name]') { '/test' }
-        let(:download) { 'folder_name' }
-
-        before do
-          allow(File).to receive(:directory?).and_return(true)
-        end
-
-        run_test! do
-          parsed = json
-          expect(parsed['error']).to include('Cannot download a directory')
-        end
-      end
-
-      response(404, 'file does not exist') do
-        let(:id) { participant.id }
-        let(:'current_folder[name]') { '/test' }
-        let(:download) { 'nonexistent.txt' }
-        let(:file_path) { File.join('/test', 'nonexistent.txt') }
-
-        before do
-          allow(File).to receive(:directory?).and_call_original
-          allow(File).to receive(:exist?).and_call_original
-          allow(File).to receive(:directory?).with(file_path).and_return(false)
-          allow(File).to receive(:exist?).with(file_path).and_return(false)
-        end
-
-        run_test! do
-          parsed = json
-          expect(parsed['error']).to include('does not exist')
-        end
-      end      
-    end
-  end
-
   path '/submitted_content/list_submitted_artifacts' do
     get('list files and hyperlinks') do
       tags 'SubmittedContent'
@@ -1199,19 +1126,6 @@ RSpec.describe 'Submitted Content API', type: :request do
            params: { id: participant.id, faction: { delete: 'true' } },
            headers: auth_headers_student
       expect([200, 204]).to include(response.status)
-    end
-
-    it 'downloads a file (GET)' do
-      dir = Dir.mktmpdir
-      file_path = File.join(dir, 'dl.txt')
-      File.write(file_path, 'hi')
-      allow(team).to receive(:path).and_return(dir)
-      get '/submitted_content/download',
-          params: { id: participant.id, current_folder: { name: '/' }, download: 'dl.txt' },
-          headers: auth_headers_student
-      expect(response).to have_http_status(:ok)
-    ensure
-      FileUtils.remove_entry(dir) if dir && Dir.exist?(dir)
     end
 
     it 'lists files (GET)' do
