@@ -154,6 +154,24 @@ class AssignmentsController < ApplicationController
     render json: payload, status: :ok
   end
 
+  # GET /assignments/:id/submissions/:team_id/download
+  # Sends one file a team uploaded. Same params as the reviewer download.
+  def download_submission
+    team = AssignmentTeam.find_by(id: params[:team_id], parent_id: params[:id])
+    return render json: { error: 'No team found with that ID for this assignment.' }, status: :not_found unless team
+
+    folder_name = params.dig(:current_folder, :name)
+    file_name = params[:download]
+    return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
+    return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
+
+    path = team_file_path(team, clean_folder(folder_name), file_name)
+    return render json: { error: "File '#{file_name}' does not exist." }, status: :not_found unless path
+
+    # send_file returns immediately, do NOT render after this line
+    send_file(path, disposition: 'inline')
+  end
+
   def not_found
     render json: { error: 'Assignment not found' }, status: :not_found
   end

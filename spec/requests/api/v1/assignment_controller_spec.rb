@@ -931,6 +931,81 @@ RSpec.describe 'Assignments API', type: :request do
   end
 
   # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions/:team_id/download
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions/:team_id/download' do
+    def download(team_id, folder: '/', file: 'report.txt')
+      get "/assignments/#{assignment.id}/submissions/#{team_id}/download",
+          params: { current_folder: { name: folder }, download: file },
+          headers: { 'Authorization' => Authorization() }
+    end
+
+    let!(:team) { AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id, directory_num: 0) }
+    # The team's folder sits next to another team's folder, like on the server
+    let(:assignment_dir) { Dir.mktmpdir }
+    let(:team_dir) { File.join(assignment_dir, '0') }
+
+    before do
+      allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(team_dir)
+      FileUtils.mkdir_p(File.join(team_dir, 'docs'))
+      File.write(File.join(team_dir, 'report.txt'), 'team work')
+      FileUtils.mkdir_p(File.join(assignment_dir, '1'))
+      File.write(File.join(assignment_dir, '1', 'secret.txt'), 'other team')
+    end
+
+    after { FileUtils.remove_entry(assignment_dir) if Dir.exist?(assignment_dir) }
+
+    # Happy path: the file's contents come back
+    it "sends the team's file" do
+      download(team.id)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq('team work')
+    end
+
+    # current_folder[name] is required, like the other download endpoints
+    it 'returns 400 when the folder name is missing' do
+      download(team.id, folder: '')
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
+    end
+
+    # download is required
+    it 'returns 400 when the file name is missing' do
+      download(team.id, file: '')
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)['error']).to eq('File name is required.')
+    end
+
+    # A name that is not a file in the folder
+    it 'returns 404 when the file does not exist' do
+      download(team.id, file: 'missing.txt')
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq("File 'missing.txt' does not exist.")
+    end
+
+    # Folders cannot be downloaded
+    it 'returns 404 for a folder' do
+      download(team.id, file: 'docs')
+      expect(response).to have_http_status(:not_found)
+    end
+
+    # ../ cannot escape the team's folder into another team's uploads
+    it "does not send another team's file through ../" do
+      download(team.id, file: '../1/secret.txt')
+      expect(response).to have_http_status(:not_found)
+      expect(response.body).not_to include('other team')
+    end
+
+    # The team must belong to the assignment in the URL
+    it 'returns 404 for a team of another assignment' do
+      other_team = AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id, directory_num: 0)
+      download(other_team.id)
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq('No team found with that ID for this assignment.')
+    end
+  end
+
+  # -------------------------------------------------------------------------
   # GET /assignments/:assignment_id/varying_rubrics_by_round
   # -------------------------------------------------------------------------
   describe 'GET /assignments/:assignment_id/varying_rubrics_by_round' do
