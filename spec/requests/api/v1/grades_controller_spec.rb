@@ -431,6 +431,27 @@ RSpec.describe 'Grades API', type: :request do
     end
   end
 
+  describe 'view_all_scores score range' do
+    def team_score
+      get "/grades/#{assignment.id}/view_all_scores", headers: { 'Authorization' => "Bearer #{instructor_token}" }
+      JSON.parse(response.body)['team_scores'].first
+    end
+
+    it 'is empty when the team has no submitted review' do
+      expect(team_score.values_at('min_score_of_our_work', 'max_score_of_our_work')).to eq([nil, nil])
+    end
+
+    it 'spans the lowest and highest review percentage' do
+      grades = { participant.id => 0.5, participant2.id => 0.9 }
+      grades.each_key do |reviewer_id|
+        ReviewResponseMap.create!(reviewed_object_id: assignment.id, reviewee_id: team.id, reviewer_id: reviewer_id)
+      end
+      allow_any_instance_of(ReviewResponseMap).to receive(:review_grade) { |map| grades[map.reviewer_id] }
+
+      expect(team_score.values_at('min_score_of_our_work', 'max_score_of_our_work')).to eq([50.0, 90.0])
+    end
+  end
+
   # Testing with Teaching Assistant permissions
   describe 'Teaching Assistant access' do
     before do

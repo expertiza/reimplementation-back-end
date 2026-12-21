@@ -41,7 +41,7 @@ class AssignmentParticipant < Participant
   def set_handle
     self.handle = if user.handle.nil? || (user.handle == '')
                     user.username
-                  elsif Participant.exists?(assignment_id: assignment.id, handle: user.handle)
+                  elsif AssignmentParticipant.exists?(parent_id: assignment.id, handle: user.handle)
                     user.username
                   else
                     user.handle
