@@ -936,7 +936,7 @@ RSpec.describe 'Assignments API', type: :request do
   describe 'GET /assignments/:id/submissions/:team_id/download' do
     def download(team_id, folder: '/', file: 'report.txt')
       get "/assignments/#{assignment.id}/submissions/#{team_id}/download",
-          params: { current_folder: { name: folder }, download: file },
+          params: { folder: folder, file: file },
           headers: { 'Authorization' => Authorization() }
     end
 
@@ -962,14 +962,14 @@ RSpec.describe 'Assignments API', type: :request do
       expect(response.body).to eq('team work')
     end
 
-    # current_folder[name] is required, like the other download endpoints
+    # folder is required
     it 'returns 400 when the folder name is missing' do
       download(team.id, folder: '')
       expect(response).to have_http_status(:bad_request)
       expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
     end
 
-    # download is required
+    # file is required
     it 'returns 400 when the file name is missing' do
       download(team.id, file: '')
       expect(response).to have_http_status(:bad_request)

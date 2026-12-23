@@ -44,7 +44,7 @@ Rails.application.routes.draw do
         member do
           get :calibration_submissions
           get :submissions
-          get 'submissions/:team_id/download', action: :download_submission, as: :download_submission
+          get 'submissions/:team_id/download', action: :download_submission_file, as: :download_submission_file
           get 'submissions/:team_id/history', action: :submission_history, as: :submission_history
         end
       end

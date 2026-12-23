@@ -155,13 +155,13 @@ class AssignmentsController < ApplicationController
   end
 
   # GET /assignments/:id/submissions/:team_id/download
-  # Sends one file a team uploaded. Same params as the reviewer download.
-  def download_submission
+  # Sends one file a team uploaded: params folder (e.g. '/') and file (the file name).
+  def download_submission_file
     team = AssignmentTeam.find_by(id: params[:team_id], parent_id: params[:id])
     return render json: { error: 'No team found with that ID for this assignment.' }, status: :not_found unless team
 
-    folder_name = params.dig(:current_folder, :name)
-    file_name = params[:download]
+    folder_name = params[:folder]
+    file_name = params[:file]
     return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
     return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
 
