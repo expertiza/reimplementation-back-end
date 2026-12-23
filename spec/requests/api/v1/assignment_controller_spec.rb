@@ -914,7 +914,7 @@ RSpec.describe 'Assignments API', type: :request do
       expect(JSON.parse(response.body)).to eq([])
     end
 
-    # Unknown assignment id
+    # The assignment lookup fails, so the controller's not_found handler responds
     it 'returns 404 when the assignment does not exist' do
       get_submissions(999)
       expect(response).to have_http_status(:not_found)
@@ -955,28 +955,28 @@ RSpec.describe 'Assignments API', type: :request do
 
     after { FileUtils.remove_entry(assignment_dir) if Dir.exist?(assignment_dir) }
 
-    # Happy path: the file's contents come back
+    # A staff member gets the file's contents for a file the team uploaded
     it "sends the team's file" do
       download(team.id)
       expect(response).to have_http_status(:ok)
       expect(response.body).to eq('team work')
     end
 
-    # folder is required
+    # Without a folder the file's location is ambiguous, so the request is rejected
     it 'returns 400 when the folder name is missing' do
       download(team.id, folder: '')
       expect(response).to have_http_status(:bad_request)
       expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
     end
 
-    # file is required
+    # The request must name the file to send
     it 'returns 400 when the file name is missing' do
       download(team.id, file: '')
       expect(response).to have_http_status(:bad_request)
       expect(JSON.parse(response.body)['error']).to eq('File name is required.')
     end
 
-    # A name that is not a file in the folder
+    # The named file is not in the team's folder
     it 'returns 404 when the file does not exist' do
       download(team.id, file: 'missing.txt')
       expect(response).to have_http_status(:not_found)
