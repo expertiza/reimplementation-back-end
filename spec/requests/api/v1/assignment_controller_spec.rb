@@ -843,6 +843,233 @@ RSpec.describe 'Assignments API', type: :request do
   end
 
   # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions' do
+    def get_submissions(id)
+      get "/assignments/#{id}/submissions", headers: { 'Authorization' => Authorization() }
+    end
+
+    let(:upload_dir) { Dir.mktmpdir }
+
+    after { FileUtils.remove_entry(upload_dir) if Dir.exist?(upload_dir) }
+
+    # No teams means an empty list, not an error
+    it 'returns 200 with an empty array when there are no teams' do
+      get_submissions(assignment.id)
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
+    # One row per team with its topic, members, hyperlinks and the files and folders in its top folder
+    it 'returns each team with its topic, members, hyperlinks and files' do
+      team = AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id, directory_num: 0,
+                                    submitted_hyperlinks: ['https://example.com/work'].to_yaml)
+      member = AssignmentParticipant.create!(parent_id: assignment.id, user_id: prof.id, handle: 'prof_handle')
+      TeamsParticipant.create!(team_id: team.id, participant_id: member.id, user_id: prof.id)
+      topic = ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'Caching', topic_identifier: 'E1')
+      SignedUpTeam.create!(team_id: team.id, project_topic_id: topic.id, is_waitlisted: false)
+      allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(upload_dir)
+      File.write(File.join(upload_dir, 'report.txt'), 'content')
+      FileUtils.mkdir_p(File.join(upload_dir, 'docs'))
+
+      get_submissions(assignment.id)
+      expect(response).to have_http_status(:ok)
+      row = JSON.parse(response.body).first
+      expect(row['id']).to eq(team.id)
+      expect(row['name']).to eq('Team Alpha')
+      expect(row['topic']).to eq('id' => topic.id, 'identifier' => 'E1', 'name' => 'Caching')
+      expect(row['members']).to eq([{ 'username' => 'profa', 'name' => 'Prof A' }])
+      expect(row['hyperlinks']).to eq(['https://example.com/work'])
+      expect(row['files'].map { |f| f['name'] }).to eq(['report.txt'])
+      expect(row['folders'].map { |f| f['name'] }).to eq(['docs'])
+    end
+
+    # A team that is only waitlisted for a topic does not hold it
+    it 'returns a nil topic when the team is only waitlisted' do
+      team = AssignmentTeam.create!(name: 'Team Beta', parent_id: assignment.id)
+      topic = ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'Caching', topic_identifier: 'E1')
+      SignedUpTeam.create!(team_id: team.id, project_topic_id: topic.id, is_waitlisted: true)
+
+      get_submissions(assignment.id)
+      expect(JSON.parse(response.body).first['topic']).to be_nil
+    end
+
+    # A team that never uploaded has no directory number; listing must not assign one
+    it 'returns no files or folders and leaves directory_num unset when the team has not uploaded' do
+      team = AssignmentTeam.create!(name: 'Team Gamma', parent_id: assignment.id)
+
+      get_submissions(assignment.id)
+      row = JSON.parse(response.body).first
+      expect(row['files']).to eq([])
+      expect(row['folders']).to eq([])
+      expect(team.reload.directory_num).to be_nil
+    end
+
+    # Teams of other assignments are not listed
+    it 'leaves out teams from other assignments' do
+      AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id)
+
+      get_submissions(assignment.id)
+      expect(JSON.parse(response.body)).to eq([])
+    end
+
+    # The assignment lookup fails, so the controller's not_found handler responds
+    it 'returns 404 when the assignment does not exist' do
+      get_submissions(999)
+      expect(response).to have_http_status(:not_found)
+    end
+
+    # Students cannot manage the assignment, so they cannot see every team's work
+    it 'returns 403 for a student' do
+      student = User.create!(username: 'subs_student', password_digest: 'password', role_id: @roles[:student].id,
+                             name: 'Student', email: 'subs_student@example.com')
+      get "/assignments/#{assignment.id}/submissions",
+          headers: { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: student.id })}" }
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions/:team_id/download
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions/:team_id/download' do
+    def download(team_id, folder: '/', file: 'report.txt')
+      get "/assignments/#{assignment.id}/submissions/#{team_id}/download",
+          params: { folder: folder, file: file },
+          headers: { 'Authorization' => Authorization() }
+    end
+
+    let!(:team) { AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id, directory_num: 0) }
+    # The team's folder sits next to another team's folder, like on the server
+    let(:assignment_dir) { Dir.mktmpdir }
+    let(:team_dir) { File.join(assignment_dir, '0') }
+
+    before do
+      allow_any_instance_of(AssignmentTeam).to receive(:path).and_return(team_dir)
+      FileUtils.mkdir_p(File.join(team_dir, 'docs'))
+      File.write(File.join(team_dir, 'report.txt'), 'team work')
+      FileUtils.mkdir_p(File.join(assignment_dir, '1'))
+      File.write(File.join(assignment_dir, '1', 'secret.txt'), 'other team')
+    end
+
+    after { FileUtils.remove_entry(assignment_dir) if Dir.exist?(assignment_dir) }
+
+    # A staff member gets the file's contents for a file the team uploaded
+    it "sends the team's file" do
+      download(team.id)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq('team work')
+    end
+
+    # Without a folder the file's location is ambiguous, so the request is rejected
+    it 'returns 400 when the folder name is missing' do
+      download(team.id, folder: '')
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)['error']).to eq('Folder name is required.')
+    end
+
+    # The request must name the file to send
+    it 'returns 400 when the file name is missing' do
+      download(team.id, file: '')
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)['error']).to eq('File name is required.')
+    end
+
+    # The named file is not in the team's folder
+    it 'returns 404 when the file does not exist' do
+      download(team.id, file: 'missing.txt')
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq("File 'missing.txt' does not exist.")
+    end
+
+    # Folders cannot be downloaded
+    it 'returns 404 for a folder' do
+      download(team.id, file: 'docs')
+      expect(response).to have_http_status(:not_found)
+    end
+
+    # ../ cannot escape the team's folder into another team's uploads
+    it "does not send another team's file through ../" do
+      download(team.id, file: '../1/secret.txt')
+      expect(response).to have_http_status(:not_found)
+      expect(response.body).not_to include('other team')
+    end
+
+    # The team must belong to the assignment in the URL
+    it 'returns 404 for a team of another assignment' do
+      other_team = AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id, directory_num: 0)
+      download(other_team.id)
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq('No team found with that ID for this assignment.')
+    end
+  end
+
+  # -------------------------------------------------------------------------
+  # GET /assignments/:id/submissions/:team_id/history
+  # -------------------------------------------------------------------------
+  describe 'GET /assignments/:id/submissions/:team_id/history' do
+    def get_history(team_id, token: Authorization())
+      get "/assignments/#{assignment.id}/submissions/#{team_id}/history", headers: { 'Authorization' => token }
+    end
+
+    let!(:team) { AssignmentTeam.create!(name: 'Team Alpha', parent_id: assignment.id) }
+
+    def add_record(operation, record_type, content, created_at, team_id: team.id)
+      SubmissionRecord.create!(operation:, record_type:, content:, user: 'student2', team_id:,
+                               assignment_id: assignment.id, created_at:)
+    end
+
+    # Records come back oldest first with the team's id and name for the page heading
+    it "returns the team's records oldest first" do
+      add_record('Remove Hyperlink', 'hyperlink', 'https://example.com/work', 1.hour.ago)
+      add_record('Submit Hyperlink', 'hyperlink', 'https://example.com/work', 2.hours.ago)
+
+      get_history(team.id)
+      expect(response).to have_http_status(:ok)
+      data = JSON.parse(response.body)
+      expect(data['team']).to eq('id' => team.id, 'name' => 'Team Alpha')
+      expect(data['records'].map { |r| r['operation'] }).to eq(['Submit Hyperlink', 'Remove Hyperlink'])
+      expect(data['records'].first).to include('record_type' => 'hyperlink', 'user' => 'student2',
+                                               'content' => 'https://example.com/work')
+    end
+
+    # File records store the full server path; only the file name is sent
+    it 'sends only the file name for file records' do
+      add_record('Submit File', 'file', '/app/pg_data/profa/assignment/0/report.pdf', 1.hour.ago)
+
+      get_history(team.id)
+      expect(JSON.parse(response.body)['records'].first['content']).to eq('report.pdf')
+    end
+
+    # Another team's records, even in the same assignment, are not included
+    it "leaves out other teams' records" do
+      other_team = AssignmentTeam.create!(name: 'Team Beta', parent_id: assignment.id)
+      add_record('Submit Hyperlink', 'hyperlink', 'https://example.com/other', 1.hour.ago, team_id: other_team.id)
+
+      get_history(team.id)
+      expect(JSON.parse(response.body)['records']).to eq([])
+    end
+
+    # The team must belong to the assignment in the URL
+    it 'returns 404 for a team of another assignment' do
+      other_team = AssignmentTeam.create!(name: 'Other Team', parent_id: assignment2.id)
+      get "/assignments/#{assignment.id}/submissions/#{other_team.id}/history",
+          headers: { 'Authorization' => Authorization() }
+      expect(response).to have_http_status(:not_found)
+      expect(JSON.parse(response.body)['error']).to eq('No team found with that ID for this assignment.')
+    end
+
+    # Students cannot manage the assignment, so they cannot see a team's history
+    it 'returns 403 for a student' do
+      student = User.create!(username: 'history_student', password_digest: 'password', role_id: @roles[:student].id,
+                             name: 'Student', email: 'history_student@example.com')
+      get_history(team.id, token: "Bearer #{JsonWebToken.encode({ id: student.id })}")
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  # -------------------------------------------------------------------------
   # GET /assignments/:assignment_id/varying_rubrics_by_round
   # -------------------------------------------------------------------------
   describe 'GET /assignments/:assignment_id/varying_rubrics_by_round' do
