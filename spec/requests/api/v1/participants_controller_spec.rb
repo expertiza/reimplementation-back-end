@@ -127,8 +127,13 @@ RSpec.describe 'Participants API', type: :request do
   it 'restores full permissions when set back to participant' do
     staff = { 'Authorization' => "Bearer #{token}" }
     patch "/participants/#{participant1.id}/reader", headers: staff
+    expect(response).to have_http_status(:created)
+    expect(participant1.reload.slice(:authorization, :can_submit).values).to eq(['reader', false])
+
     patch "/participants/#{participant1.id}/participant", headers: staff
-    expect(participant1.reload.slice(:can_submit, :can_review, :can_take_quiz, :can_mentor).values)
+    expect(response).to have_http_status(:created)
+    expect(participant1.reload.authorization).to eq('participant')
+    expect(participant1.slice(:can_submit, :can_review, :can_take_quiz, :can_mentor).values)
       .to eq([true, true, true, false])
   end
 
