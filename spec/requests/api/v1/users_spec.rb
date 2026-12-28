@@ -57,6 +57,26 @@ RSpec.describe 'Users access', type: :request do
     expect(response).to have_http_status(:ok)
   end
 
+  it 'lets a TA create and delete users below their role' do
+    ta = make('helper', :ta)
+
+    post '/users', params: { user: { username: 'newbie', password: 'password123', name: 'New', email: 'n@example.com',
+                                     role_id: @roles[:student].id } }, headers: as(ta), as: :json
+    expect(response).to have_http_status(:created)
+    expect(User.find_by(username: 'newbie').role_id).to eq(@roles[:student].id)
+
+    delete "/users/#{other.id}", headers: as(ta)
+    expect(response).to have_http_status(:no_content)
+    expect(User.exists?(other.id)).to be(false)
+  end
+
+  it 'answers 422, not 500, when :user is empty' do
+    ['', []].each do |empty|
+      patch "/users/#{student.id}", params: { user: empty }, headers: as(instructor), as: :json
+      expect(response).to have_http_status(:unprocessable_entity), empty.inspect
+    end
+  end
+
   it 'stops staff promoting anyone to their level or touching peers' do
     change(instructor, student, role_id: @roles[:instructor].id)
     expect(response).to have_http_status(:forbidden)

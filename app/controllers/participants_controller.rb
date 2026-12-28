@@ -20,7 +20,7 @@ class ParticipantsController < ApplicationController
     course = find_course
     return unless course
 
-    render json: course.participants.order(:id).as_json(include: { user: { include: %i[role parent] } }), status: :ok
+    render json: with_users(course.participants.order(:id)), status: :ok
   end
 
   # Adds a user (user_id) to a course roster; adding the same user twice is rejected.
@@ -45,7 +45,9 @@ class ParticipantsController < ApplicationController
     end
   end
 
-  # Adds course participants who are not yet in the assignment, keeping their authorization.
+  # Copies into the assignment the course participants it does not have yet, with the same
+  # authorization (participant, reader, reviewer, submitter or mentor) and permissions.
+  # Handles are not copied: each new record takes the user's preferred handle, else the username.
   # POST /participants/assignment/:assignment_id/copy_from_course
   def copy_from_course
     copy_participants do |assignment|
@@ -53,7 +55,8 @@ class ParticipantsController < ApplicationController
     end
   end
 
-  # Adds assignment participants who are not yet in the course, keeping their authorization.
+  # The reverse of copy_from_course: copies into the course the assignment participants
+  # it does not have yet.
   # POST /participants/assignment/:assignment_id/copy_to_course
   def copy_to_course
     copy_participants do |assignment|
@@ -92,7 +95,7 @@ class ParticipantsController < ApplicationController
     if participants.nil?
       render json: participants.errors, status: :unprocessable_entity
     else
-      render json: participants.as_json(include: { user: { include: %i[role parent] } }), status: :ok
+      render json: with_users(participants), status: :ok
     end
   end
 
@@ -121,8 +124,6 @@ class ParticipantsController < ApplicationController
     authorization = validate_authorization
     return unless authorization
 
-    permissions = retrieve_participant_permissions(authorization)
-
     # add_participant raises an error if the user is already a participant
     begin
       participant = assignment.add_participant(user)
@@ -130,11 +131,7 @@ class ParticipantsController < ApplicationController
       render json: { error: e.message }, status: :unprocessable_entity
       return
     end
-    participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    apply_authorization(participant, authorization)
 
     if participant.save
       render json: participant, status: :created
@@ -152,13 +149,7 @@ class ParticipantsController < ApplicationController
     authorization = validate_authorization
     return unless authorization
 
-    permissions = retrieve_participant_permissions(authorization)
-
-    participant.authorization = authorization
-    participant.can_submit = permissions[:can_submit]
-    participant.can_review = permissions[:can_review]
-    participant.can_take_quiz = permissions[:can_take_quiz]
-    participant.can_mentor = permissions[:can_mentor]
+    apply_authorization(participant, authorization)
 
     if participant.save
       render json: participant, status: :created
@@ -233,6 +224,19 @@ class ParticipantsController < ApplicationController
     participants.order(:id)
   end
 
+  # Each participant with its user, serialized by User#as_json so that password and token
+  # columns are never sent (an `include:` of the user would skip that allowlist).
+  def with_users(participants)
+    participants.includes(user: %i[role parent institution]).map do |participant|
+      participant.as_json.merge('user' => participant.user.as_json)
+    end
+  end
+
+  # Sets the authorization and the permissions that go with it, without saving.
+  def apply_authorization(participant, authorization)
+    participant.assign_attributes(retrieve_participant_permissions(authorization).merge(authorization: authorization))
+  end
+
   # Copies whoever is missing on the other side, keeping their authorization and permissions.
   # The block returns the source participants and a lambda that creates the copy for a user.
   def copy_participants
@@ -243,6 +247,7 @@ class ParticipantsController < ApplicationController
       return render json: { error: 'This assignment is not part of a course.' }, status: :unprocessable_entity
     end
 
+    # source: the participants to copy from; add: a lambda that creates one on the other side
     source, add = yield(assignment)
     target = action_name == 'copy_from_course' ? assignment.participants : assignment.course.participants
     missing = source.where.not(user_id: target.map(&:user_id)).includes(:user).to_a
@@ -255,9 +260,9 @@ class ParticipantsController < ApplicationController
     render json: { message: "#{missing.size} participant(s) copied." }, status: :ok
   end
 
-  # Whether the current user may act on the participant in the request: the participant themselves
-  # (show and timeline only) or the staff of its course or assignment. A missing record passes so
-  # the action can answer 404.
+  # Whether the current user may view, change or delete the participant named by params[:id].
+  # Staff of its course or assignment may do all of these; the participant may only view their
+  # own record and timeline. An unknown id passes this check, so that the action can answer 404.
   def participant_allowed?
     participant = Participant.find_by(id: params[:id])
     return true unless participant # let the action render 404
@@ -266,8 +271,9 @@ class ParticipantsController < ApplicationController
     staff_of?(participant.is_a?(CourseParticipant) ? participant.course : participant.assignment)
   end
 
-  # True if the current user manages the given assignment or course, or TAs its course.
-  # nil passes so that the action can render its own 404
+  # True if the current user manages the record (an Assignment or a Course) or is mapped as a
+  # TA of its course. The second test covers TA mappings of users whose role is not TA, which
+  # current_user_can_manage? ignores. nil passes, so that the action can render its own 404.
   def staff_of?(record)
     return true unless record
 
@@ -293,7 +299,7 @@ class ParticipantsController < ApplicationController
     assignment
   end
 
-  # Finds a course from the course_id parameter; renders 404 and returns nil when missing.
+  # Finds a course given the course_id parameter; if it is missing, renders 404 and returns nil.
   def find_course
     course = Course.find_by(id: params[:course_id])
     render json: { error: 'Course not found' }, status: :not_found unless course

@@ -2,8 +2,9 @@ class UsersController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :user_not_found
   rescue_from ActionController::ParameterMissing, with: :parameter_missing
 
-  # Reading users is for TAs and above (or yourself); changing them also needs a higher role
-  # than the target's and than the one being assigned, so nobody can promote themselves.
+  # Viewing user accounts is for TAs and above (anyone may view their own). Creating, editing or
+  # deleting one also needs a role higher than the target's and than the one being assigned,
+  # so nobody can promote themselves.
   def action_allowed?
     case params[:action]
     when 'show'
@@ -104,7 +105,9 @@ class UsersController < ApplicationController
   # Whether the role sent in the request is one the current user may hand out: any role below
   # their own, or the role they already have when saving their own record.
   def may_assign_role?
-    role = Role.find_by(id: params.dig(:user, :role_id))
+    # A malformed :user ("" or []) is left for user_params to reject with 422
+    user = params[:user]
+    role = Role.find_by(id: user[:role_id]) if user.is_a?(ActionController::Parameters)
     return true if role.nil? || outranks?(role)
 
     # Saving your own record sends back the role you already have

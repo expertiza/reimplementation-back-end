@@ -45,6 +45,18 @@ RSpec.describe 'Participant copying', type: :request do
     expect(course.participants.pluck(:user_id)).to eq([student.id])
   end
 
+  it 'never sends password or token columns in either roster' do
+    CourseParticipant.create!(parent_id: course.id, user_id: student.id, handle: 'h')
+    AssignmentParticipant.create!(parent_id: assignment.id, user_id: student.id, handle: 'h')
+
+    ["/participants/course/#{course.id}", "/participants/assignment/#{assignment.id}"].each do |url|
+      get url, headers: as(instructor)
+      user = response.parsed_body.first['user']
+      expect(user).to include('username' => 'stu', 'parent' => { 'id' => instructor.id, 'username' => 'prof' })
+      expect(response.body).not_to include('password_digest', 'persistence_token'), url
+    end
+  end
+
   it 'refuses a student' do
     copy('copy_to_course', student)
 
