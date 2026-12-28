@@ -93,10 +93,12 @@ class StudentReviewController < ApplicationController
     SignedUpTeam.find_by(team_id: team&.id)&.project_topic
   end
 
-  # Retrieves the latest submission time of every reviewed team, in a single query, and stores that
-  # time on each review. A review needs it to tell whether the submitting team resubmitted after the
-  # review was submitted. If a later submission did occur, the review must be redone
-  # (ReviewResponseMap#outdated?). This avoids making one query per review done by the current reviewer.
+  # Finds, in a single query, when each reviewed team last submitted work (the newest updated_at of
+  # its SubmissionRecords), as a { team_id => time } hash. The hash is assigned to
+  # latest_submission_times on each review mapping; it is kept in memory, not saved to the database.
+  # ReviewResponseMap#outdated? reads the reviewed team's time from it and compares it with the
+  # updated_at of the submitted review: if the team submitted later, the review must be redone.
+  # Without this, each review would run its own query.
   def preload_submission_times(mappings)
     times = SubmissionRecord.where(assignment_id: @assignment.id, team_id: mappings.map(&:reviewee_id))
                             .group(:team_id).maximum(:updated_at)

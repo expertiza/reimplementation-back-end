@@ -11,7 +11,7 @@ class ReviewResponseMap < ResponseMap
   # The latest submission time of each reviewed team, as { team_id => time }. The method that
   # populates the review list (StudentReviewController#preload_submission_times) fills this in for all
   # its reviews at once, so outdated? does not query the database once per review.
-  # When it is not set, outdated? looks the time up itself.
+  # When latest_submission_times is not set, outdated? looks the submission time up itself.
   attr_accessor :latest_submission_times
 
   # Current round's questionnaire, then unscoped, then first.
