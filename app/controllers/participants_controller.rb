@@ -67,7 +67,8 @@ class ParticipantsController < ApplicationController
     end
   end
 
-  # Return a list of participants for a given user
+  # Return a list of participants for a given user. Anyone but that user gets only the records
+  # of courses and assignments they staff.
   # params - user_id
   # GET /participants/user/:user_id
   def list_user_participants
@@ -75,6 +76,7 @@ class ParticipantsController < ApplicationController
     return if params[:user_id].present? && user.nil?
 
     participants = filter_user_participants(user)
+    participants = visible_only(participants)
 
     if participants.nil?
       render json: participants.errors, status: :unprocessable_entity
@@ -193,8 +195,6 @@ class ParticipantsController < ApplicationController
     participant = AssignmentParticipant.find_by(id: params[:id])
     if participant.nil?
       render json: { error: 'Participant not found' }, status: :not_found
-    elsif participant.user_id != current_user.id
-      render json: { error: 'Unauthorized' }, status: :forbidden
     else
       render json: participant.timeline_events, status: :ok
     end
@@ -268,7 +268,21 @@ class ParticipantsController < ApplicationController
     return true unless participant # let the action render 404
     return true if %w[show timeline].include?(action_name) && participant.user_id == current_user.id
 
-    staff_of?(participant.is_a?(CourseParticipant) ? participant.course : participant.assignment)
+    staff_of?(course_or_assignment(participant))
+  end
+
+  def course_or_assignment(participant)
+    participant.is_a?(CourseParticipant) ? participant.course : participant.assignment
+  end
+
+  # A user sees all their own records; anyone else, only those of courses and assignments they staff.
+  def visible_only(participants)
+    return participants if params[:user_id].to_i == current_user.id || current_user_has_super_admin_privileges?
+
+    participants.select do |participant|
+      record = course_or_assignment(participant)
+      record && staff_of?(record)
+    end
   end
 
   # True if the current user manages the record (an Assignment or a Course) or is mapped as a

@@ -57,6 +57,31 @@ RSpec.describe 'Participant copying', type: :request do
     end
   end
 
+  it 'uses the username when the preferred handle is only spaces' do
+    student.update!(handle: '   ')
+    CourseParticipant.create!(parent_id: course.id, user_id: student.id, handle: 'h')
+
+    copy('copy_from_course')
+
+    expect(response).to have_http_status(:ok)
+    expect(assignment.participants.find_by(user_id: student.id).handle).to eq('stu')
+  end
+
+  it "lists a user's records and timeline only to themselves and the staff concerned" do
+    mine = AssignmentParticipant.create!(parent_id: assignment.id, user_id: student.id, handle: 'h')
+    outsider = make('outsider', :ta)
+
+    { instructor => [mine.id], student => [mine.id], outsider => [] }.each do |user, ids|
+      get "/participants/user/#{student.id}", headers: as(user)
+      expect(response.parsed_body.pluck('id')).to eq(ids), user.username
+    end
+
+    { instructor => :ok, student => :ok, outsider => :forbidden }.each do |user, status|
+      get "/participants/#{mine.id}/timeline", headers: as(user)
+      expect(response).to have_http_status(status), user.username
+    end
+  end
+
   it 'refuses a student' do
     copy('copy_to_course', student)
 
