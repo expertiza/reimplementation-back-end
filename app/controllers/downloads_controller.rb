@@ -63,10 +63,10 @@ class DownloadsController < ApplicationController
 
   # Returns the path of the attached file named file_name, or nil. The result is nil when either
   # (1) this review has no file with that name, or
-  # (2) the current user is one of the authors and is not allowed to see the file yet. This happens when
-  # the reviewer, working on a new draft of the review, saves a file that has not been submitted. A file
-  # with the same name replaces the earlier one, so the authors cannot download it again until the
-  # reviewer submits the new version.
+  # (2) the current user is on the reviewee team (the team being reviewed) and is not allowed to see the
+  # file yet. This happens when the reviewer, working on a new draft of the review, saves a file that has
+  # not been submitted. A file with the same name replaces the earlier one, so the reviewee team cannot
+  # download it again until the reviewer submits the new version.
   # Any folders in file_name are ignored ("../x.txt" is read as "x.txt"), so a request can only reach
   # files attached to this review.
   def attachment_path(file_name)
