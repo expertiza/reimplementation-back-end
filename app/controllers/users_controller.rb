@@ -2,9 +2,12 @@ class UsersController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :user_not_found
   rescue_from ActionController::ParameterMissing, with: :parameter_missing
 
-  # Viewing user accounts is for TAs and above (anyone may view their own). Creating, editing or
-  # deleting one also needs a role higher than the target's and than the one being assigned,
-  # so nobody can promote themselves.
+  # Who may do what with user accounts:
+  # - Anyone may view their own account.
+  # - TAs and above may view any account.
+  # - TAs and above may create, edit or delete accounts whose role is below their own,
+  #   and may only assign roles below their own.
+  # - They may also edit (not delete) their own account, keeping their current role.
   def action_allowed?
     case params[:action]
     when 'show'

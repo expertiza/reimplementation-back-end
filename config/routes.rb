@@ -180,7 +180,6 @@ Rails.application.routes.draw do
 
       resources :participants do
         collection do
-          get '/user/:user_id', to: 'participants#list_user_participants'
           get '/assignment/:assignment_id', to: 'participants#list_assignment_participants'
           get '/teammates', to: 'participants#teammates'
           get '/course/:course_id', to: 'participants#list_course_participants'

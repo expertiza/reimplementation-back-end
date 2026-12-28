@@ -107,10 +107,7 @@ RSpec.describe 'Participants API', type: :request do
     it "lets a student read their own record but not another user's" do
       get "/participants/#{participant1.id}", headers: as_student
       expect(response).to have_http_status(:created)
-      get "/participants/user/#{studenta.id}", headers: as_student
-      expect(response).to have_http_status(:ok)
-
-      ["/participants/#{other.id}", "/participants/#{other.id}/timeline", "/participants/user/#{studentb.id}"].each do |url|
+      ["/participants/#{other.id}", "/participants/#{other.id}/timeline"].each do |url|
         get url, headers: as_student
         expect(response).to have_http_status(:forbidden)
       end
@@ -133,55 +130,6 @@ RSpec.describe 'Participants API', type: :request do
     patch "/participants/#{participant1.id}/participant", headers: staff
     expect(participant1.reload.slice(:can_submit, :can_review, :can_take_quiz, :can_mentor).values)
       .to eq([true, true, true, false])
-  end
-
-  path '/participants/user/{user_id}' do
-    get 'Retrieve participants for a specific user' do
-      tags 'Participants'
-      produces 'application/json'
- 
-      parameter name: :user_id, in: :path, type: :integer, description: 'ID of the user'
-
-      response '200', 'Returns participants' do
-        let(:user_id) { studenta.id }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          participant = data[0]
-          expect(participant).to be_a(Hash)
-          expect(participant['id']).to eq(participant1.id) 
-          expect(participant['user_id']).to eq(studenta.id)
-          expect(participant['parent_id']).to eq(assignment1.id)
-        end
-      end
-
-      response '200', 'Participant not found with user_id' do
-        let(:user_id) { instructor.id }
-
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data).to be_an(Array)  
-          expect(data).to be_empty 
-        end
-      end
-
-      response '404', 'User Not Found' do
-        let(:user_id) { 99 }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('User not found')
-        end
-      end
-
-      response '401', 'Unauthorized' do
-        let(:user_id) { 1 }
-        let(:'Authorization') { 'Bearer invalid_token' }
-
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('Not Authorized')
-        end
-      end
-    end
   end
 
   path '/participants/assignment/{assignment_id}' do

@@ -2,11 +2,10 @@ class ParticipantsController < ApplicationController
   include ParticipantsHelper
 
   # Participants are managed by the teaching staff of their assignment or course.
-  # A user may also read their own participant records and timeline.
+  # A user may also read their own participant record and timeline.
   def action_allowed?
     case action_name
     when 'teammates' then true # scoped to current_user by the action
-    when 'list_user_participants' then params[:user_id].to_i == current_user.id || current_user_has_ta_privileges?
     when 'list_assignment_participants', 'add', 'copy_from_course', 'copy_to_course' then staff_of?(Assignment.find_by(id: params[:assignment_id]))
     when 'list_course_participants', 'add_to_course' then staff_of?(Course.find_by(id: params[:course_id]))
     when 'show', 'timeline', 'update_authorization', 'destroy' then participant_allowed?
@@ -64,24 +63,6 @@ class ParticipantsController < ApplicationController
         CourseParticipant.new(parent_id: assignment.course_id, user_id: user.id).tap(&:set_handle)
       end
       [assignment.participants, add]
-    end
-  end
-
-  # Return a list of participants for a given user. Anyone but that user gets only the records
-  # of courses and assignments they staff.
-  # params - user_id
-  # GET /participants/user/:user_id
-  def list_user_participants
-    user = find_user if params[:user_id].present?
-    return if params[:user_id].present? && user.nil?
-
-    participants = filter_user_participants(user)
-    participants = visible_only(participants)
-
-    if participants.nil?
-      render json: participants.errors, status: :unprocessable_entity
-    else
-      render json: participants.map(&:attributes), status: :ok
     end
   end
 
@@ -210,13 +191,6 @@ class ParticipantsController < ApplicationController
 
   private
 
-  # Filters participants based on the provided user
-  # Returns participants ordered by their IDs
-  def filter_user_participants(user)
-    participants = Participant.where(user_id: user.id) if user
-    participants.order(:id)
-  end
-
   # Filters participants based on the provided assignment
   # Returns participants ordered by their IDs
   def filter_assignment_participants(assignment)
@@ -224,8 +198,9 @@ class ParticipantsController < ApplicationController
     participants.order(:id)
   end
 
-  # Each participant with its user, serialized by User#as_json so that password and token
-  # columns are never sent (an `include:` of the user would skip that allowlist).
+  # Returns each participant with its associated user object. The user is serialized by
+  # User#as_json, which names the only fields to send. Password and token columns are not named,
+  # so someone viewing a roster never receives data that could be used to break into an account.
   def with_users(participants)
     participants.includes(user: %i[role parent institution]).map do |participant|
       participant.as_json.merge('user' => participant.user.as_json)
@@ -237,8 +212,11 @@ class ParticipantsController < ApplicationController
     participant.assign_attributes(retrieve_participant_permissions(authorization).merge(authorization: authorization))
   end
 
-  # Copies whoever is missing on the other side, keeping their authorization and permissions.
-  # The block returns the source participants and a lambda that creates the copy for a user.
+  # Copies participants between a course and its assignment, with their authorization and
+  # permissions. Users already in the destination are skipped.
+  # The block returns two things: the participants to copy, and a lambda that takes a user and
+  # creates one participant for them in the destination (the assignment when copying from the
+  # course, the course when copying from the assignment).
   def copy_participants
     assignment = find_assignment
     return unless assignment
@@ -247,7 +225,6 @@ class ParticipantsController < ApplicationController
       return render json: { error: 'This assignment is not part of a course.' }, status: :unprocessable_entity
     end
 
-    # source: the participants to copy from; add: a lambda that creates one on the other side
     source, add = yield(assignment)
     target = action_name == 'copy_from_course' ? assignment.participants : assignment.course.participants
     missing = source.where.not(user_id: target.map(&:user_id)).includes(:user).to_a
@@ -275,19 +252,11 @@ class ParticipantsController < ApplicationController
     participant.is_a?(CourseParticipant) ? participant.course : participant.assignment
   end
 
-  # A user sees all their own records; anyone else, only those of courses and assignments they staff.
-  def visible_only(participants)
-    return participants if params[:user_id].to_i == current_user.id || current_user_has_super_admin_privileges?
-
-    participants.select do |participant|
-      record = course_or_assignment(participant)
-      record && staff_of?(record)
-    end
-  end
-
-  # True if the current user manages the record (an Assignment or a Course) or is mapped as a
-  # TA of its course. The second test covers TA mappings of users whose role is not TA, which
-  # current_user_can_manage? ignores. nil passes, so that the action can render its own 404.
+  # True if the current user is teaching staff for the record (an Assignment or a Course): they
+  # manage it, or they are listed as a TA of its course. The TA list is checked separately
+  # because a user listed there may not have the TA role, and current_user_can_manage? only
+  # looks for TAs among users with that role.
+  # A nil record passes, so that the action can answer 404.
   def staff_of?(record)
     return true unless record
 

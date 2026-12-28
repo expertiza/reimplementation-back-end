@@ -67,14 +67,9 @@ RSpec.describe 'Participant copying', type: :request do
     expect(assignment.participants.find_by(user_id: student.id).handle).to eq('stu')
   end
 
-  it "lists a user's records and timeline only to themselves and the staff concerned" do
+  it "shows a participant's timeline only to themselves and the staff concerned" do
     mine = AssignmentParticipant.create!(parent_id: assignment.id, user_id: student.id, handle: 'h')
     outsider = make('outsider', :ta)
-
-    { instructor => [mine.id], student => [mine.id], outsider => [] }.each do |user, ids|
-      get "/participants/user/#{student.id}", headers: as(user)
-      expect(response.parsed_body.pluck('id')).to eq(ids), user.username
-    end
 
     { instructor => :ok, student => :ok, outsider => :forbidden }.each do |user, status|
       get "/participants/#{mine.id}/timeline", headers: as(user)
