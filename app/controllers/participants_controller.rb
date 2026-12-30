@@ -207,11 +207,6 @@ class ParticipantsController < ApplicationController
     end
   end
 
-  # Sets the authorization and the permissions that go with it, without saving.
-  def apply_authorization(participant, authorization)
-    participant.assign_attributes(retrieve_participant_permissions(authorization).merge(authorization: authorization))
-  end
-
   # Copies participants between a course and its assignment, with their authorization and
   # permissions. Users already in the destination are not copied.
   # The block returns two things: the participants to copy, and a lambda that takes a user and

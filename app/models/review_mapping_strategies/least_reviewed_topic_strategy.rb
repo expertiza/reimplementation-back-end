@@ -8,12 +8,14 @@ module ReviewMappingStrategies
     # In both cases selects the team within that topic with the fewest reviews.
     # Returns nil if no eligible topic or team is available.
     def assign_one(reviewer, topic: nil)
-      topic_counts = topic_review_counts
-      topic        ||= eligible_topic(topic_counts)
-      return nil unless topic
-
       t_counts = team_review_counts
-      eligible_teams_on_topic(reviewer, topic, t_counts).min_by { |t| t_counts[t.id] || 0 }
+      topics = topic ? [topic] : eligible_topics(topic_review_counts)
+      # A topic can have nothing for this reviewer (e.g. only their own team), so try the next one.
+      topics.each do |candidate|
+        team = eligible_teams_on_topic(reviewer, candidate, t_counts).min_by { |t| t_counts[t.id] || 0 }
+        return team if team
+      end
+      nil
     end
 
     private
@@ -29,16 +31,22 @@ module ReviewMappingStrategies
         .count
     end
 
-    # Returns the ProjectTopic with the fewest reviews that is still within
-    # review_topic_threshold of the global minimum review count across all topics.
-    # Returns nil if no topics exist.
-    def eligible_topic(counts)
-      threshold = @assignment.review_topic_threshold || 0
-      all_ids   = ProjectTopic.where(assignment_id: @assignment.id).pluck(:id)
-      min_count = all_ids.map { |id| count_for(counts, id) }.min || 0
-      topic_id  = all_ids.select { |id| count_for(counts, id) <= min_count + threshold }
-                         .min_by { |id| count_for(counts, id) }
-      topic_id && ProjectTopic.find_by(id: topic_id)
+    # Returns the topics that have submitted work and are within review_topic_threshold of
+    # the fewest reviews among them, least-reviewed first.
+    def eligible_topics(counts)
+      topics = submitted_topics
+      return [] if topics.empty?
+
+      limit = topics.map { |t| count_for(counts, t.id) }.min + topic_threshold
+      topics.select { |t| count_for(counts, t.id) <= limit }.sort_by { |t| count_for(counts, t.id) }
+    end
+
+    def submitted_topics
+      ProjectTopic.where(assignment_id: @assignment.id).includes(:teams).select { |t| t.teams.any?(&:has_submissions?) }
+    end
+
+    def topic_threshold
+      @assignment.review_topic_threshold || 0
     end
 
     # Safe lookup into a review-count hash; returns 0 when the id has no reviews yet.
@@ -60,7 +68,8 @@ module ReviewMappingStrategies
 
     # Returns teams within `topic` that a reviewer can be assigned to.
     # Two-pass filter:
-    # 1. Remove self-review, duplicates, and teams at the hard cap (max_reviews_per_submission).
+    # 1. Remove teams without submissions, self-review, duplicates, and teams at the hard cap
+    # (max_reviews_per_submission).
     # 2. Of what remains, keep only teams within min_count + review_topic_threshold
     #    (the fairness window), where min_count is the fewest reviews any remaining team has.
     def eligible_teams_on_topic(reviewer, topic, team_counts)
@@ -68,11 +77,13 @@ module ReviewMappingStrategies
       apply_threshold_window(base, team_counts)
     end
 
-    # Pass 1: exclude the reviewer's own team, already-assigned teams, and teams at the hard cap.
+    # Pass 1: exclude teams without submissions, the reviewer's own team, already-assigned teams,
+    # and teams at the hard cap.
     def base_eligible_teams(reviewer, topic)
       rid = effective_reviewer_id(reviewer)
       topic.teams.reject do |team|
-        team.participants.include?(reviewer) ||
+        !team.has_submissions? ||
+          team.participants.include?(reviewer) ||
           ReviewResponseMap.exists?(reviewer_id: rid, reviewee_id: team.id,
                                     reviewed_object_id: @assignment.id) ||
           review_cap_reached?(team)
@@ -81,15 +92,14 @@ module ReviewMappingStrategies
 
     # Pass 2: keep only teams whose submitted-review count is within the fairness window.
     # The window upper bound is global_min + review_topic_threshold, where global_min is
-    # the minimum review count across ALL teams in the assignment, not just the teams on
+    # the minimum review count across ALL teams with submissions, not just the teams on
     # this particular topic. Using the assignment-wide minimum prevents a topic where every
     # team already has many reviews from continuing to generate new assignments just because
     # its local minimum is high; the window stays anchored to the least-reviewed team
     # anywhere in the assignment.
     def apply_threshold_window(teams, team_counts)
-      threshold  = @assignment.review_topic_threshold || 0
-      global_min = @assignment.teams.map { |t| team_counts[t.id] || 0 }.min || 0
-      teams.reject { |team| (team_counts[team.id] || 0) > global_min + threshold }
+      global_min = @assignment.teams.select(&:has_submissions?).map { |t| count_for(team_counts, t.id) }.min || 0
+      teams.reject { |team| count_for(team_counts, team.id) > global_min + topic_threshold }
     end
 
     # Returns true if the team has already received the maximum number of reviews

@@ -91,10 +91,22 @@ class ReviewAllocator
   # When no cap is configured, always returns true.
   def can_accept_more_reviews?(reviewer)
     max = @assignment.num_reviews_allowed
-    return true unless max
+    # The edit page saves 0 when "Has max review limit?" is off.
+    return true unless max.to_i.positive?
 
     ReviewResponseMap.where(reviewer_id: effective_reviewer_id(reviewer),
                             reviewed_object_id: @assignment.id).count < max
+  end
+
+  # Returns true if the reviewer holds fewer unfinished (no submitted response) reviews than
+  # max_outstanding_reviews. 0 means no cap.
+  def under_outstanding_limit?(reviewer)
+    max = @assignment.max_outstanding_reviews
+    return true unless max.positive?
+
+    ReviewResponseMap.where(reviewer_id: effective_reviewer_id(reviewer),
+                            reviewed_object_id: @assignment.id, for_calibration: false)
+                     .where.not(id: Response.where(is_submitted: true).select(:map_id)).count < max
   end
 
   # ===== DELETION =====

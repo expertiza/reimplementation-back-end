@@ -477,6 +477,7 @@ class GradesController < ApplicationController
 
     {
       id:            score.id,
+      map_id:        response&.map_id,
       item_id:       score.item_id,
       txt:           score.item.txt,
       answer:        score.answer,

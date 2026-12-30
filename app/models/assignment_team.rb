@@ -44,22 +44,13 @@ class AssignmentTeam < Team
     save
   end
 
-  # return the team given the participant
+  # return the team given the participant; only assignment teams of this assignment count
+  # (the user may also belong to course teams, which are not AssignmentTeams)
   def self.team(participant)
     return nil if participant.nil?
 
-    team = nil
-    teams_participants = TeamsParticipant.where(user_id: participant.user_id)
-    return nil unless teams_participants
-
-    teams_participants.each do |teams_participant|
-      if teams_participant.team_id.nil?
-        next
-      end
-      team = AssignmentTeam.find(teams_participant.team_id)
-      return team if team.parent_id == participant.parent_id
-    end
-    nil
+    where(parent_id: participant.parent_id,
+          id: TeamsParticipant.where(user_id: participant.user_id).select(:team_id)).first
   end
 
   # Set the directory num for this team
@@ -121,7 +112,7 @@ class AssignmentTeam < Team
   # Whether the team has submitted work or not
   # Hyperlinks are checked first so the disk scan is skipped when they are present
   def has_submissions?
-    submitted_hyperlinks.present? || submitted_files.any?
+    hyperlinks.any? || submitted_files.any?
   end
 
   # Computes the weighted average peer review grade for this team across all reviewers.

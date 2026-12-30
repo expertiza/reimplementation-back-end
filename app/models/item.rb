@@ -4,7 +4,9 @@ class Item < ApplicationRecord
   # All valid item types supported by the application.
   # Used by ItemsController#types to return the list to the front-end,
   # and can be used elsewhere for validation or display.
-  ITEM_TYPES = ['Criterion', 'Scale', 'Dropdown', 'Multiple choice', 'Text area', 'Text field', 'Grid'].freeze
+  ITEM_TYPES = [
+    'Criterion', 'Scale', 'Dropdown', 'Multiple choice', 'Text area', 'Text field', 'Grid', 'Upload file'
+  ].freeze
 
   before_validation :set_seq, on: :create
   belongs_to :questionnaire, inverse_of: :items # each item belongs to a specific questionnaire
@@ -16,6 +18,11 @@ class Item < ApplicationRecord
   validates :txt, length: { minimum: 0, allow_nil: false, message: "can't be nil" } # text content must be provided
   validates :item_type, presence: true # user must define the item type
   validates :break_before, inclusion: { in: [true, false] }
+
+  # Also matches legacy Expertiza's "UploadFile".
+  def upload_file?
+    item_type.to_s.delete(' ').casecmp?('UploadFile')
+  end
 
   def scorable?
     false

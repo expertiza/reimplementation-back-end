@@ -1,4 +1,6 @@
 class AssignmentsController < ApplicationController
+  include SubmittedContentHelper
+
   rescue_from ActiveRecord::RecordNotFound, with: :not_found
 
   # Analogous to CoursesController#action_allowed? — both delegate ownership
@@ -123,6 +125,76 @@ class AssignmentsController < ApplicationController
     end
 
     render json: payload, status: :ok
+  end
+
+  # GET /assignments/:id/submissions
+  # Every team in the assignment with its topic, members and what it has submitted:
+  # hyperlinks, and the files and folders currently in the team's top folder.
+  def submissions
+    assignment = Assignment.find(params[:id])
+    teams = AssignmentTeam.where(parent_id: assignment.id)
+                          .includes(participants: :user, signed_up_teams: :project_topic)
+
+    payload = teams.map do |team|
+      folder_path = team_folder_path(team, '/')
+      # Same files/folders shape as list_submitted_artifacts
+      entries = folder_path && File.directory?(folder_path) ? folder_entries(folder_path) : { files: [], folders: [] }
+
+      {
+        id: team.id,
+        name: team.name,
+        topic: submission_topic(team),
+        members: team.participants.filter_map { |p| p.user && { username: p.user.username, name: p.user.name } },
+        hyperlinks: safe_hyperlinks(team),
+        files: entries[:files],
+        folders: entries[:folders]
+      }
+    end
+
+    render json: payload, status: :ok
+  end
+
+  # GET /assignments/:id/submissions/:team_id/download
+  # Downloads one file the team submitted.
+  # Params: folder (folder within the team's submission, e.g. '/') and file (the file's name).
+  def download_submission_file
+    team = AssignmentTeam.find_by(id: params[:team_id], parent_id: params[:id])
+    return render json: { error: 'No team found with that ID for this assignment.' }, status: :not_found unless team
+
+    folder_name = params[:folder]
+    file_name = params[:file]
+    return render json: { error: 'Folder name is required.' }, status: :bad_request if folder_name.blank?
+    return render json: { error: 'File name is required.' }, status: :bad_request if file_name.blank?
+
+    path = team_file_path(team, clean_folder(folder_name), file_name)
+    return render json: { error: "File '#{file_name}' does not exist." }, status: :not_found unless path
+
+    # send_file returns immediately, do NOT render after this line
+    send_file(path, disposition: 'inline')
+  end
+
+  # GET /assignments/:id/submissions/:team_id/history
+  # The team's submission records, oldest first, like the History page in the old Expertiza.
+  # File records store the full server path, so only the file name is sent.
+  def submission_history
+    team = AssignmentTeam.find_by(id: params[:team_id], parent_id: params[:id])
+    return render json: { error: 'No team found with that ID for this assignment.' }, status: :not_found unless team
+
+    records = SubmissionRecord.where(assignment_id: team.parent_id, team_id: team.id).order(:created_at, :id)
+
+    render json: {
+      team: { id: team.id, name: team.name },
+      records: records.map do |record|
+        {
+          id: record.id,
+          operation: record.operation,
+          record_type: record.record_type,
+          user: record.user,
+          content: record.record_type == 'file' ? File.basename(record.content.to_s) : record.content,
+          created_at: record.created_at
+        }
+      end
+    }, status: :ok
   end
 
   def not_found
@@ -348,6 +420,7 @@ class AssignmentsController < ApplicationController
       :is_review_done_by_teams,                  # alias → reviewing_is_done_by_teams
       :allow_self_reviews,                       # alias → is_selfreview_enabled
       :reviews_visible_to_other_reviewers,       # alias → reviews_visible_to_all
+      :max_outstanding_reviews,                  # unfinished reviews a student may hold; 0 = no cap
       :has_max_review_limit,                     # virtual (no DB column, UI toggle only)
       :set_allowed_number_of_reviews_per_reviewer, # alias → num_reviews_allowed
       :set_required_number_of_reviews_per_reviewer, # alias → num_reviews_required
@@ -399,6 +472,13 @@ class AssignmentsController < ApplicationController
     return 'in_progress' if calibration_map.responses.exists?
 
     'not_started'
+  end
+
+  # The topic the team holds (not one it is waitlisted for), or nil
+  def submission_topic(team)
+    signup = team.signed_up_teams.find { |sut| !sut.is_waitlisted }
+    topic = signup&.project_topic
+    topic && { id: topic.id, identifier: topic.topic_identifier, name: topic.topic_name }
   end
 
   def safe_hyperlinks(team)

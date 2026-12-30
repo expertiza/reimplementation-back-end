@@ -79,6 +79,13 @@ class ReviewMappingsController < ApplicationController
                     status: :unprocessable_entity
     end
 
+    unless handler.under_outstanding_limit?(participant)
+      max = @assignment.max_outstanding_reviews
+      return render json: { error: "You may have at most #{max} #{'unfinished review'.pluralize(max)} at a time. " \
+                                   'Finish one before requesting another.' },
+                    status: :unprocessable_entity
+    end
+
     mapping = @assignment.topics? ? assign_topic_review(participant) : assign_submission_review(participant)
     return if performed?
 
