@@ -2,7 +2,7 @@
 
 class StudentTask
   attr_accessor :assignment, :course, :current_stage, :participant, :stage_deadline, :topic, :permission_granted,
-                :submission_updated, :started, :active_round
+                :submission_updated, :started, :active_round, :require_quiz
 
   # Initializes a new instance of the StudentTask class
   def initialize(args)
@@ -14,6 +14,7 @@ class StudentTask
     @topic = args[:topic]
     @permission_granted = args[:permission_granted]
     @active_round = args[:active_round]
+    @require_quiz = args[:require_quiz]
   end
 
   # create a new StudentTask instance from a Participant object.
@@ -39,7 +40,8 @@ class StudentTask
       stage_deadline:     parse_stage_deadline(next_due ? next_due.due_at.in_time_zone(participant.user.try(:timezonepref) || 'UTC') : 'Finished'),
       permission_granted: participant.permission_granted,
       participant:        participant,
-      active_round:       active_round
+      active_round:       active_round,
+      require_quiz:       assignment.require_quiz
     )
     task.submission_updated = task.submission_updated?
     task.started = task.started?

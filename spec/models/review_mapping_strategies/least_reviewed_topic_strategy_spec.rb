@@ -37,10 +37,15 @@ RSpec.describe ReviewMappingStrategies::LeastReviewedTopicStrategy, type: :model
 
   let(:topic_a) { ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'LRT Topic A') }
   let(:topic_b) { ProjectTopic.create!(assignment_id: assignment.id, topic_name: 'LRT Topic B') }
-  let(:team_a)  { AssignmentTeam.create!(name: 'LRT Team A', parent_id: assignment.id) }
-  let(:team_b)  { AssignmentTeam.create!(name: 'LRT Team B', parent_id: assignment.id) }
+  let(:team_a)  { submitted_team('LRT Team A') }
+  let(:team_b)  { submitted_team('LRT Team B') }
 
   subject(:strategy) { described_class.new(assignment) }
+
+  def submitted_team(name)
+    AssignmentTeam.create!(name: name, parent_id: assignment.id,
+                           submitted_hyperlinks: ['https://example.com/work'].to_yaml)
+  end
 
   # Stubs assignment.teams and topic.teams so our specific instances are used
   # throughout — this ensures per-instance stubs (participants, etc.) apply correctly.
@@ -81,6 +86,18 @@ RSpec.describe ReviewMappingStrategies::LeastReviewedTopicStrategy, type: :model
       ReviewResponseMap.create!(reviewer_id: reviewer.id, reviewee_id: team_b.id,
                                 reviewed_object_id: assignment.id)
       expect(strategy.assign_one(reviewer)).to be_nil
+    end
+  end
+
+  describe '#assign_one with topics that have nothing to review' do
+    it 'skips a topic that no team has signed up for' do
+      SignedUpTeam.where(team_id: team_a.id).destroy_all
+      expect(strategy.assign_one(reviewer)).to eq(team_b)
+    end
+
+    it 'skips a team that has not submitted anything' do
+      AssignmentTeam.find(team_a.id).update!(submitted_hyperlinks: nil)
+      expect(strategy.assign_one(reviewer)).to eq(team_b)
     end
   end
 
