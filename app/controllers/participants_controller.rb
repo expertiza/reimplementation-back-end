@@ -213,7 +213,7 @@ class ParticipantsController < ApplicationController
   end
 
   # Copies participants between a course and its assignment, with their authorization and
-  # permissions. Users already in the destination are skipped.
+  # permissions. Users already in the destination are not copied.
   # The block returns two things: the participants to copy, and a lambda that takes a user and
   # creates one participant for them in the destination (the assignment when copying from the
   # course, the course when copying from the assignment).
