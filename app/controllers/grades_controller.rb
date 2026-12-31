@@ -276,6 +276,8 @@ class GradesController < ApplicationController
                                                .to_a
     reviews_of_our_work = get_reviews(reviews_of_our_work_maps)
     avg_score_of_our_work = team.aggregate_reviewer_score
+    # Same percentage scale as the average; maps without a submitted review are skipped.
+    review_percentages = reviews_of_our_work_maps.filter_map(&:review_grade).map { |g| (g * 100).round(2) }
 
     # Embed all team metadata directly in this response so the frontend can populate
     # team name, grade, submission links, and member list in a single API call.
@@ -296,6 +298,8 @@ class GradesController < ApplicationController
       assignment_name:        @assignment.name,
       reviews_of_our_work:    reviews_of_our_work,
       avg_score_of_our_work:  avg_score_of_our_work,
+      min_score_of_our_work:  review_percentages.min,
+      max_score_of_our_work:  review_percentages.max,
       team_members:           team_members
     }
   end

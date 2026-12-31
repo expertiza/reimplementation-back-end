@@ -39,12 +39,11 @@ class AssignmentParticipant < Participant
   end
 
   def set_handle
-    self.handle = if user.handle.nil? || (user.handle == '')
-                    user.username
-                  elsif Participant.exists?(assignment_id: assignment.id, handle: user.handle)
+    desired = user.handle.to_s.strip # a blank handle would fail the presence validation
+    self.handle = if desired.empty? || AssignmentParticipant.exists?(parent_id: assignment.id, handle: desired)
                     user.username
                   else
-                    user.handle
+                    desired
                   end
     self.save
   end

@@ -2,6 +2,23 @@ class UsersController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :user_not_found
   rescue_from ActionController::ParameterMissing, with: :parameter_missing
 
+  # Who may do what with user accounts:
+  # - Anyone may view their own account.
+  # - TAs and above may view any account.
+  # - TAs and above may create, edit or delete accounts whose role is below their own,
+  #   and may only assign roles below their own.
+  # - They may also edit (not delete) their own account, keeping their current role.
+  def action_allowed?
+    case params[:action]
+    when 'show'
+      current_user_has_id?(params[:id]) || current_user_has_ta_privileges?
+    when 'create', 'update', 'destroy'
+      current_user_has_ta_privileges? && may_change_target? && may_assign_role?
+    else
+      current_user_has_ta_privileges?
+    end
+  end
+
   def index
     users = User.all
     render json: users, status: :ok
@@ -77,6 +94,33 @@ class UsersController < ApplicationController
   end
 
   private
+
+  # Whether the current user may create, edit or delete the user named in the request.
+  # You may edit yourself (not delete yourself) and anyone whose role is below yours.
+  def may_change_target?
+    target = User.find_by(id: params[:id])
+    return true if target.nil? # create, or an unknown id that will 404
+    return params[:action] == 'update' if target.id == current_user.id
+
+    outranks?(target.role)
+  end
+
+  # Whether the role sent in the request is one the current user may hand out: any role below
+  # their own, or the role they already have when saving their own record.
+  def may_assign_role?
+    # A malformed :user ("" or []) is left for user_params to reject with 422
+    user = params[:user]
+    role = Role.find_by(id: user[:role_id]) if user.is_a?(ActionController::Parameters)
+    return true if role.nil? || outranks?(role)
+
+    # Saving your own record sends back the role you already have
+    params[:id].to_i == current_user.id && role.id == current_user.role_id
+  end
+
+  # True if the current user's role is strictly higher than the given role (nil counts as lower).
+  def outranks?(role)
+    role.nil? || !role.all_privileges_of?(current_user.role)
+  end
 
   # Only allow a list of trusted parameters through.
   def user_params

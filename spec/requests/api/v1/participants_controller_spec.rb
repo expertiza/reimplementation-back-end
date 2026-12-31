@@ -43,56 +43,98 @@ RSpec.describe 'Participants API', type: :request do
   let!(:participant1) { AssignmentParticipant.create!(id: 1, user_id: studenta.id, parent_id: assignment1.id, handle: studenta.username) }
   let!(:participant2) { AssignmentParticipant.create!(id: 2, user_id: studenta.id, parent_id: assignment2.id, handle: studenta.username) }
 
-  let(:token) { JsonWebToken.encode({id: studenta.id}) }
+  let(:token) { JsonWebToken.encode({id: instructor.id}) }
+  let(:student_token) { JsonWebToken.encode({id: studenta.id}) }
   let(:Authorization) { "Bearer #{token}" }
 
-  path '/participants/user/{user_id}' do
-    get 'Retrieve participants for a specific user' do
-      tags 'Participants'
-      produces 'application/json'
- 
-      parameter name: :user_id, in: :path, type: :integer, description: 'ID of the user'
+  describe 'course participants' do
+    let(:course) { create(:course, instructor: instructor) }
+    let(:staff) { { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: instructor.id })}" } }
+    let(:outsider) { { 'Authorization' => "Bearer #{student_token}" } }
 
-      response '200', 'Returns participants' do
-        let(:user_id) { studenta.id }
+    def add(headers)
+      post "/participants/course/#{course.id}", params: { user_id: studentb.id }, headers: headers
+    end
 
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          participant = data[0]
-          expect(participant).to be_a(Hash)
-          expect(participant['id']).to eq(participant1.id) 
-          expect(participant['user_id']).to eq(studenta.id)
-          expect(participant['parent_id']).to eq(assignment1.id)
-        end
-      end
+    it 'lets course staff add, list and remove a participant' do
+      add(staff)
+      expect(response).to have_http_status(:created)
+      id = JSON.parse(response.body)['id']
 
-      response '200', 'Participant not found with user_id' do
-        let(:user_id) { instructor.id }
+      get "/participants/course/#{course.id}", headers: staff
+      expect(JSON.parse(response.body).map { |p| p.dig('user', 'username') }).to eq(['studentb'])
 
-        run_test! do |response|
-          data = JSON.parse(response.body)
-          expect(data).to be_an(Array)  
-          expect(data).to be_empty 
-        end
-      end
+      delete "/participants/#{id}", headers: staff
+      expect(response).to have_http_status(:ok)
+      expect(CourseParticipant.where(id: id)).to be_empty
+    end
 
-      response '404', 'User Not Found' do
-        let(:user_id) { 99 }
+    it 'rejects a duplicate' do
+      2.times { add(staff) }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(course.participants.count).to eq(1)
+    end
 
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('User not found')
-        end
-      end
+    it 'forbids a student from adding, listing or removing' do
+      add(outsider)
+      expect(response).to have_http_status(:forbidden)
 
-      response '401', 'Unauthorized' do
-        let(:user_id) { 1 }
-        let(:'Authorization') { 'Bearer invalid_token' }
+      get "/participants/course/#{course.id}", headers: outsider
+      expect(response).to have_http_status(:forbidden)
 
-        run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('Not Authorized')
-        end
+      add(staff)
+      delete "/participants/#{JSON.parse(response.body)['id']}", headers: outsider
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+
+  describe 'assignment participant access' do
+    let(:as_student) { { 'Authorization' => "Bearer #{student_token}" } }
+    let!(:other) { AssignmentParticipant.create!(user_id: studentb.id, parent_id: assignment1.id, handle: 'studentb') }
+
+    it 'forbids a student from listing, adding, editing or removing' do
+      [
+        -> { get "/participants/assignment/#{assignment1.id}", headers: as_student },
+        -> { post '/participants/mentor', params: { user_id: studenta.id, assignment_id: assignment1.id }, headers: as_student },
+        -> { patch "/participants/#{participant1.id}/mentor", headers: as_student },
+        -> { delete "/participants/#{participant1.id}", headers: as_student }
+      ].each do |request|
+        request.call
+        expect(response).to have_http_status(:forbidden)
       end
     end
+
+    it "lets a student read their own record but not another user's" do
+      get "/participants/#{participant1.id}", headers: as_student
+      expect(response).to have_http_status(:created)
+      ["/participants/#{other.id}", "/participants/#{other.id}/timeline"].each do |url|
+        get url, headers: as_student
+        expect(response).to have_http_status(:forbidden)
+      end
+    end
+
+    it "lets the course's TA list participants" do
+      course = create(:course, instructor: instructor)
+      assignment1.update!(course_id: course.id)
+      ta = User.create!(username: 'ta', password_digest: 'password', role_id: @roles[:ta].id, name: 'TA', email: 'ta@example.com')
+      TaMapping.create!(course_id: course.id, user_id: ta.id)
+
+      get "/participants/assignment/#{assignment1.id}", headers: { 'Authorization' => "Bearer #{JsonWebToken.encode({ id: ta.id })}" }
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
+  it 'restores full permissions when set back to participant' do
+    staff = { 'Authorization' => "Bearer #{token}" }
+    patch "/participants/#{participant1.id}/reader", headers: staff
+    expect(response).to have_http_status(:created)
+    expect(participant1.reload.slice(:authorization, :can_submit).values).to eq(['reader', false])
+
+    patch "/participants/#{participant1.id}/participant", headers: staff
+    expect(response).to have_http_status(:created)
+    expect(participant1.reload.authorization).to eq('participant')
+    expect(participant1.slice(:can_submit, :can_review, :can_take_quiz, :can_mentor).values)
+      .to eq([true, true, true, false])
   end
 
   path '/participants/assignment/{assignment_id}' do
@@ -244,7 +286,7 @@ RSpec.describe 'Participants API', type: :request do
         let(:authorization) { 'teacher' }
 
         run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('authorization not valid. Valid authorizations are: Reader, Reviewer, Submitter, Mentor')
+          expect(JSON.parse(response.body)['error']).to eql('authorization not valid. Valid authorizations are: Participant, Reader, Reviewer, Submitter, Mentor')
         end
       end
 
@@ -326,7 +368,7 @@ RSpec.describe 'Participants API', type: :request do
         let(:participant) { { user_id: studentb.id, assignment_id: assignment1.id } }
 
         run_test! do |response|
-          expect(JSON.parse(response.body)['error']).to eql('authorization not valid. Valid authorizations are: Reader, Reviewer, Submitter, Mentor')
+          expect(JSON.parse(response.body)['error']).to eql('authorization not valid. Valid authorizations are: Participant, Reader, Reviewer, Submitter, Mentor')
         end
       end
 
@@ -345,6 +387,8 @@ RSpec.describe 'Participants API', type: :request do
   # GET /participants/teammates
   # -------------------------------------------------------------------------
   path '/participants/teammates' do
+    let(:Authorization) { "Bearer #{student_token}" }
+
     get 'Retrieve teammates grouped by course for the current user' do
       tags 'Participants'
       produces 'application/json'

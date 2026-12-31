@@ -909,25 +909,6 @@ paths:
           description: Show all invitations for the user for an assignment
         '404':
           description: Not found
-  "/participants/user/{user_id}":
-    get:
-      summary: Retrieve participants for a specific user
-      tags:
-      - Participants
-      parameters:
-      - name: user_id
-        in: path
-        description: ID of the user
-        required: true
-        schema:
-          type: integer
-      responses:
-        '200':
-          description: Participant not found with user_id
-        '404':
-          description: User Not Found
-        '401':
-          description: Unauthorized
   "/participants/assignment/{assignment_id}":
     get:
       summary: Retrieve participants for a specific assignment
